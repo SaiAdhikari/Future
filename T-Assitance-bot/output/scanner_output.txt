@@ -3,237 +3,247 @@ TRADING SCANNER REPORT
 
 INDEX STRENGTH
 ------------------------------------------------------------
-NIFTY           0.90%
-BANKNIFTY       1.92%
-SENSEX          1.07%
+NIFTY           -0.30%
+BANKNIFTY       -0.47%
+SENSEX          -0.37%
 
 ============================================================
-HDFCBANK.NS
-============================================================
-
-Trend              : STRONG BULLISH
-Rank Score         : 90
-Strength Score     : 60
-
-Price              : 792.9
-EMA20              : 792.07
-EMA50              : 790.03
-VWAP               : 787.92
-
-Volume Ratio       : 1.53
-Day Change         : 2.55%
-Relative Strength  : 1.65
-
-Day High           : 794.75
-Day Low            : 772.65
-
-Distance High      : 0.23%
-Distance Low       : 2.55%
-
-============================================================
-TCS.NS
-============================================================
-
-Trend              : BULLISH
-Rank Score         : 50
-Strength Score     : 20
-
-Price              : 2107.1
-EMA20              : 2110.25
-EMA50              : 2103.13
-VWAP               : 2106.61
-
-Volume Ratio       : 1.92
-Day Change         : 1.92%
-Relative Strength  : 1.02
-
-Day High           : 2120.7
-Day Low            : 2062.6
-
-Distance High      : 0.65%
-Distance Low       : 2.11%
-
-============================================================
-INFY.NS
+SBIN.NS (BANKING)
 ============================================================
 
 Trend              : NEUTRAL
+Setup Type         : NONE
 Rank Score         : 0
 Strength Score     : 0
 
-Price              : 1056.0
-EMA20              : 1057.15
-EMA50              : 1053.48
-VWAP               : 1059.41
+Price              : 1045.7
+EMA20              : 1046.96
+EMA50              : 1047.95
+VWAP               : 1038.82
 
-Volume Ratio       : 1.25
-Day Change         : 1.46%
-Relative Strength  : 0.56
+Volume Ratio       : 0.84
+Day Change         : 0.17%
+Relative Strength  : 0.47
 
-Day High           : 1065.1
-Day Low            : 1038.5
+Day High           : 1055.4
+Day Low            : 1039.0
 
-Distance High      : 0.86%
-Distance Low       : 1.66%
+Distance High      : 0.93%
+Distance Low       : 0.64%
 
 ============================================================
-ICICIBANK.NS
+BEL.NS (DEFENCE)
 ============================================================
 
 Trend              : NEUTRAL
-Rank Score         : 0
+Setup Type         : NONE
+Rank Score         : -25
 Strength Score     : 0
 
-Price              : 1372.0
-EMA20              : 1373.34
-EMA50              : 1371.53
-VWAP               : 1354.58
+Price              : 408.5
+EMA20              : 408.21
+EMA50              : 409.64
+VWAP               : 420.26
 
-Volume Ratio       : 1.48
-Day Change         : 1.86%
-Relative Strength  : 0.96
+Volume Ratio       : 1.21
+Day Change         : -1.23%
+Relative Strength  : -0.93
 
-Day High           : 1377.3
-Day Low            : 1341.1
+Day High           : 415.0
+Day Low            : 406.0
 
-Distance High      : 0.39%
-Distance Low       : 2.25%
+Distance High      : 1.59%
+Distance Low       : 0.61%
 
 ============================================================
-ITC.NS
+ICICIBANK.NS (BANKING)
 ============================================================
 
 Trend              : NEUTRAL
-Rank Score         : 0
-Strength Score     : -20
-
-Price              : 290.2
-EMA20              : 290.37
-EMA50              : 290.4
-VWAP               : 290.83
-
-Volume Ratio       : 2.25
-Day Change         : 0.12%
-Relative Strength  : -0.78
-
-Day High           : 291.35
-Day Low            : 289.6
-
-Distance High      : 0.4%
-Distance Low       : 0.21%
-
-============================================================
-SBIN.NS
-============================================================
-
-Trend              : BEARISH
-Rank Score         : -40
+Setup Type         : NONE
+Rank Score         : -35
 Strength Score     : -40
 
-Price              : 1034.6
-EMA20              : 1037.31
-EMA50              : 1037.01
-VWAP               : 1035.43
+Price              : 1387.5
+EMA20              : 1389.18
+EMA50              : 1390.26
+VWAP               : 1368.18
 
-Volume Ratio       : 0.82
-Day Change         : 1.04%
-Relative Strength  : 0.14
+Volume Ratio       : 1.47
+Day Change         : 0.54%
+Relative Strength  : 0.84
 
-Day High           : 1044.5
-Day Low            : 1020.9
+Day High           : 1404.0
+Day Low            : 1380.1
 
-Distance High      : 0.96%
-Distance Low       : 1.32%
+Distance High      : 1.19%
+Distance Low       : 0.53%
 
 ============================================================
-BEL.NS
+TCS.NS (IT)
 ============================================================
 
-Trend              : BEARISH
-Rank Score         : -40
+Trend              : NEUTRAL
+Setup Type         : NONE
+Rank Score         : -35
 Strength Score     : -20
 
-Price              : 413.25
-EMA20              : 414.65
-EMA50              : 416.18
-VWAP               : 425.64
+Price              : 2095.0
+EMA20              : 2105.04
+EMA50              : 2113.49
+VWAP               : 2097.86
 
-Volume Ratio       : 2.03
-Day Change         : -1.84%
-Relative Strength  : -2.74
+Volume Ratio       : 2.89
+Day Change         : -1.74%
+Relative Strength  : -1.44
 
-Day High           : 422.5
-Day Low            : 412.85
+Day High           : 2148.4
+Day Low            : 2088.7
 
-Distance High      : 2.24%
-Distance Low       : 0.1%
+Distance High      : 2.55%
+Distance Low       : 0.3%
 
 ============================================================
-LT.NS
+RELIANCE.NS (ENERGY)
 ============================================================
 
 Trend              : BEARISH
+Setup Type         : BREAKDOWN CANDIDATE
 Rank Score         : -50
+Strength Score     : -40
+
+Price              : 1318.1
+EMA20              : 1318.91
+EMA50              : 1320.07
+VWAP               : 1320.25
+
+Volume Ratio       : 1.09
+Day Change         : 0.01%
+Relative Strength  : 0.31
+
+Day High           : 1327.9
+Day Low            : 1314.6
+
+Distance High      : 0.74%
+Distance Low       : 0.27%
+
+============================================================
+ITC.NS (FMCG)
+============================================================
+
+Trend              : BEARISH
+Setup Type         : BREAKDOWN CANDIDATE
+Rank Score         : -50
+Strength Score     : -40
+
+Price              : 290.0
+EMA20              : 290.33
+EMA50              : 290.6
+VWAP               : 290.93
+
+Volume Ratio       : 0.87
+Day Change         : -0.34%
+Relative Strength  : -0.04
+
+Day High           : 292.25
+Day Low            : 289.2
+
+Distance High      : 0.78%
+Distance Low       : 0.28%
+
+============================================================
+HDFCBANK.NS (BANKING)
+============================================================
+
+Trend              : STRONG BEARISH
+Setup Type         : BREAKDOWN CANDIDATE
+Rank Score         : -80
 Strength Score     : -60
 
-Price              : 4183.3
-EMA20              : 4184.15
-EMA50              : 4186.64
-VWAP               : 4198.34
+Price              : 796.0
+EMA20              : 798.22
+EMA50              : 798.85
+VWAP               : 788.79
 
-Volume Ratio       : 1.52
-Day Change         : 0.06%
-Relative Strength  : -0.84
+Volume Ratio       : 0.63
+Day Change         : -0.19%
+Relative Strength  : 0.11
 
-Day High           : 4215.0
-Day Low            : 4170.5
+Day High           : 804.45
+Day Low            : 794.95
 
-Distance High      : 0.76%
-Distance Low       : 0.31%
+Distance High      : 1.06%
+Distance Low       : 0.13%
 
 ============================================================
-RELIANCE.NS
+LT.NS (INFRA)
 ============================================================
 
 Trend              : STRONG BEARISH
+Setup Type         : BREAKDOWN CANDIDATE
 Rank Score         : -80
-Strength Score     : -80
+Strength Score     : -60
 
-Price              : 1313.4
-EMA20              : 1316.1
-EMA50              : 1315.8
-VWAP               : 1321.62
+Price              : 4203.0
+EMA20              : 4221.9
+EMA50              : 4228.44
+VWAP               : 4211.42
 
-Volume Ratio       : 1.2
-Day Change         : 0.54%
-Relative Strength  : -0.36
+Volume Ratio       : 0.69
+Day Change         : -0.05%
+Relative Strength  : 0.25
 
-Day High           : 1321.9
-Day Low            : 1297.5
+Day High           : 4272.2
+Day Low            : 4187.3
 
-Distance High      : 0.65%
-Distance Low       : 1.21%
+Distance High      : 1.65%
+Distance Low       : 0.37%
 
 ============================================================
-BHARTIARTL.NS
+INFY.NS (IT)
 ============================================================
 
 Trend              : STRONG BEARISH
+Setup Type         : BREAKDOWN CANDIDATE
+Rank Score         : -90
+Strength Score     : -40
+
+Price              : 1042.9
+EMA20              : 1044.06
+EMA50              : 1046.93
+VWAP               : 1045.61
+
+Volume Ratio       : 1.09
+Day Change         : -2.03%
+Relative Strength  : -1.73
+
+Day High           : 1067.7
+Day Low            : 1039.1
+
+Distance High      : 2.38%
+Distance Low       : 0.36%
+
+============================================================
+BHARTIARTL.NS (TELECOM)
+============================================================
+
+Trend              : STRONG BEARISH
+Setup Type         : BREAKDOWN CANDIDATE
 Rank Score         : -100
-Strength Score     : -80
+Strength Score     : -60
 
-Price              : 1874.4
-EMA20              : 1881.31
-EMA50              : 1885.31
-VWAP               : 1898.72
+Price              : 1849.9
+EMA20              : 1856.08
+EMA50              : 1861.56
+VWAP               : 1893.68
 
-Volume Ratio       : 1.12
-Day Change         : -0.94%
-Relative Strength  : -1.84
+Volume Ratio       : 1.6
+Day Change         : -2.0%
+Relative Strength  : -1.7
 
-Day High           : 1893.5
-Day Low            : 1873.7
+Day High           : 1888.1
+Day Low            : 1848.2
 
-Distance High      : 1.02%
-Distance Low       : 0.04%
+Distance High      : 2.06%
+Distance Low       : 0.09%
 
