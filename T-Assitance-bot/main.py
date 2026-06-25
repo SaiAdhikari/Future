@@ -5,7 +5,8 @@ from config import (
     STOCKS,
     INDEXES,
     OUTPUT_TEXT_FILE,
-    OUTPUT_CSV_FILE
+    OUTPUT_CSV_FILE,
+    SECTOR_MAP
 )
 
 from indicators.indicators import add_indicators
@@ -134,23 +135,70 @@ for symbol in STOCKS:
 
         rank_score = strength
 
-        if relative_strength > 2:
-            rank_score += 40
+        # ------------------------------------------
+        # Relative Strength
+        # ------------------------------------------
 
-        elif relative_strength > 1:
-            rank_score += 20
+        if relative_strength > 1.5:
+            rank_score += 30
 
-        elif relative_strength < -2:
-            rank_score -= 40
+        elif relative_strength > 0.5:
+            rank_score += 15
 
-        elif relative_strength < -1:
-            rank_score -= 20
+        elif relative_strength < -1.5:
+            rank_score -= 30
+
+        elif relative_strength < -0.5:
+            rank_score -= 15
+
+        # ------------------------------------------
+        # Volume
+        # ------------------------------------------
 
         if latest["VOL_RATIO"] > 2:
             rank_score += 20
 
         elif latest["VOL_RATIO"] > 1.5:
             rank_score += 10
+
+        # ------------------------------------------
+        # Near Day High
+        # ------------------------------------------
+
+        if distance_from_high < 0.5:
+            rank_score += 20
+
+        elif distance_from_high < 1:
+            rank_score += 10
+
+        # ------------------------------------------
+        # Near Day Low
+        # ------------------------------------------
+
+        if distance_from_low < 0.5:
+            rank_score -= 20
+
+        elif distance_from_low < 1:
+            rank_score -= 10
+
+        # ==========================================
+        # SETUP TYPE
+        # ==========================================
+
+        setup_type = "NONE"
+
+        if (
+            rank_score >= 80 and
+            distance_from_high < 0.5
+        ):
+            setup_type = "BREAKOUT CANDIDATE"
+
+        elif (
+            rank_score <= -40 and
+            distance_from_low < 0.5
+        ):
+            setup_type = "BREAKDOWN CANDIDATE"
+
 
         # ==========================================
         # TREND LABEL
@@ -178,6 +226,13 @@ for symbol in STOCKS:
         results.append({
 
             "symbol": symbol,
+
+            "sector": SECTOR_MAP.get(
+            symbol,
+            "UNKNOWN"
+        ),
+
+            "setup_type": setup_type,
 
             "trend": trend,
 

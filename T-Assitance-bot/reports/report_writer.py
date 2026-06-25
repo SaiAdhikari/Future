@@ -52,7 +52,8 @@ def write_text_report(
             )
 
             f.write(
-                f"{stock['symbol']}\n"
+                f"{stock['symbol']} "
+                f"({stock['sector']})\n"
             )
 
             f.write(
@@ -61,6 +62,10 @@ def write_text_report(
 
             f.write(
                 f"Trend              : {stock['trend']}\n"
+            )
+
+            f.write(
+                f"Setup Type         : {stock['setup_type']}\n"
             )
 
             f.write(
