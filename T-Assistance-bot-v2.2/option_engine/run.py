@@ -1,0 +1,66 @@
+"""Independent command-line entry point for Option Engine V2."""
+
+import logging
+from pathlib import Path
+import sys
+
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core.session_manager import connect  # noqa: E402
+from option_engine.option_config import OPTION_LOG_FILE  # noqa: E402
+from option_engine.option_loader import (  # noqa: E402
+    OptionEngineInputError,
+    load_scanner_output,
+)
+from option_engine.v2_engine import OptionEngineV2  # noqa: E402
+from option_engine.v2_report import write_v2_reports  # noqa: E402
+from option_engine.zerodha_provider import ZerodhaOptionProvider  # noqa: E402
+
+
+def _configure_logging():
+    OPTION_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        filename=OPTION_LOG_FILE,
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+
+
+def main():
+    _configure_logging()
+    print("Trading Assistant Option Engine V2")
+    print("Reading scanner output...")
+
+    try:
+        scanner = load_scanner_output()
+        selected = scanner[
+            scanner["Action"].astype(str).str.upper().isin(("BUY", "SELL"))
+        ]
+
+        if not selected.empty:
+            print("Connecting to Zerodha...")
+            connect()
+
+        provider = ZerodhaOptionProvider() if not selected.empty else None
+        engine = OptionEngineV2(provider)
+        results, errors = engine.run(scanner)
+        _, history = write_v2_reports(results, errors)
+    except (OptionEngineInputError, RuntimeError, ValueError) as error:
+        print(f"Option Engine Error: {error}")
+        return 1
+
+    active_count = int(results["Active"].sum()) if not results.empty else 0
+    print(f"Stocks selected by scanner: {len(selected)}")
+    print(f"Active option trades: {active_count}")
+    print(f"Watch / avoid: {len(results) - active_count}")
+    print(f"Data errors: {len(errors)}")
+    print(f"History: {history}")
+    print("Reports generated.")
+    print("Done.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

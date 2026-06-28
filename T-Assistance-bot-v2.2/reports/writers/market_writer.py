@@ -3,9 +3,11 @@
 # ==================================================
 
 from pathlib import Path
+import csv
 
 
 OUTPUT_FILE = Path("output/live/market_summary.txt")
+INDEX_OUTPUT_FILE = Path("output/live/index_summary.csv")
 
 
 def calculate_market_bias(index_results):
@@ -50,4 +52,30 @@ def write_market_report(index_results):
     OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
     with OUTPUT_FILE.open("w", encoding="utf-8") as file:
         write_market_summary(file, index_results)
+
+    with INDEX_OUTPUT_FILE.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(
+            file,
+            fieldnames=(
+                "Index",
+                "Trend",
+                "Change",
+                "Close",
+                "Day High",
+                "Day Low",
+            ),
+        )
+        writer.writeheader()
+        for index_name, value in index_results.items():
+            writer.writerow(
+                {
+                    "Index": index_name,
+                    "Trend": value["trend"],
+                    "Change": value["change"],
+                    "Close": value.get("close", ""),
+                    "Day High": value.get("day_high", ""),
+                    "Day Low": value.get("day_low", ""),
+                }
+            )
+
     return OUTPUT_FILE

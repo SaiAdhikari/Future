@@ -79,7 +79,13 @@ def get_market_summary():
 
                 "trend": calculate_index_trend(
                     change
-                )
+                ),
+
+                "close": round(float(latest["Close"]), 2),
+
+                "day_high": round(float(today_df["High"].max()), 2),
+
+                "day_low": round(float(today_df["Low"].min()), 2),
 
             }
 
