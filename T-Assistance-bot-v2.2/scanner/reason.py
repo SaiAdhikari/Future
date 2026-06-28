@@ -1,0 +1,42 @@
+# ==========================================
+# REASON ENGINE
+# ==========================================
+
+
+def calculate_reason(stock):
+
+    reasons = []
+
+    if stock["trend"] == "STRONG BULLISH":
+
+        reasons.append("Trend Strong")
+
+    if stock["trend"] == "STRONG BEARISH":
+
+        reasons.append("Strong Selling")
+
+    if stock["relative_strength"] > 1:
+
+        reasons.append("High RS")
+
+    elif stock["relative_strength"] < -1:
+
+        reasons.append("Weak RS")
+
+    if stock["volume_ratio"] > 1.5:
+
+        reasons.append("High Volume")
+
+    if stock["distance_high"] < 0.50:
+
+        reasons.append("Near Breakout")
+
+    if stock["distance_low"] < 0.50:
+
+        reasons.append("Near Breakdown")
+
+    if len(reasons) == 0:
+
+        reasons.append("No Strong Setup")
+
+    return ", ".join(reasons)

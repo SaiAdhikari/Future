@@ -1,0 +1,53 @@
+# ==================================================
+# SECTION 1 - WRITE MARKET SUMMARY
+# ==================================================
+
+from pathlib import Path
+
+
+OUTPUT_FILE = Path("output/live/market_summary.txt")
+
+
+def calculate_market_bias(index_results):
+    changes = [value["change"] for value in index_results.values()]
+
+    if not changes:
+        return "UNKNOWN"
+
+    average_change = sum(changes) / len(changes)
+    if average_change >= 0.30:
+        return "BULLISH"
+    if average_change <= -0.30:
+        return "BEARISH"
+    return "SIDEWAYS"
+
+
+def write_market_summary(file, index_results):
+
+    file.write("=" * 70 + "\n")
+    file.write("MARKET SUMMARY\n")
+    file.write("=" * 70 + "\n\n")
+
+    for index_name, value in index_results.items():
+
+        file.write(
+            f"{index_name:<15}"
+            f"{value['change']:>7.2f}%   "
+            f"{value['trend']}\n"
+        )
+
+    file.write("\n")
+    bias = calculate_market_bias(index_results)
+
+    file.write(
+        f"Overall Market Bias : {bias}\n"
+    )
+
+    file.write("\n")
+
+
+def write_market_report(index_results):
+    OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with OUTPUT_FILE.open("w", encoding="utf-8") as file:
+        write_market_summary(file, index_results)
+    return OUTPUT_FILE
