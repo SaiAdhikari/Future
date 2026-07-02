@@ -1,0 +1,12 @@
+.env
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+output/instruments.csv
+output/live/*
+output/history/*
+output/logs/*
+!output/live/.gitkeep
+!output/history/.gitkeep
+!output/logs/.gitkeep
