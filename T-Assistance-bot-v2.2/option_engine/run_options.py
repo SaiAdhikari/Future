@@ -19,6 +19,7 @@ from option_engine.option_signal import (  # noqa: E402
     build_index_option_signals,
     build_option_signals,
 )
+from core.report_sync import synchronize_normalized_reports  # noqa: E402
 
 
 def main():
@@ -39,6 +40,7 @@ def main():
             ignore_index=True,
         )
         write_option_reports(signals, active, watchlist)
+        synchronize_normalized_reports()
     except OptionEngineInputError as error:
         print(f"Option Engine Error: {error}")
         return 1

@@ -9,9 +9,11 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.session_manager import connect  # noqa: E402
+from core.report_sync import synchronize_normalized_reports  # noqa: E402
 from option_engine.option_config import OPTION_LOG_FILE  # noqa: E402
 from option_engine.option_loader import (  # noqa: E402
     OptionEngineInputError,
+    load_index_output,
     load_scanner_output,
 )
 from option_engine.v2_engine import OptionEngineV2  # noqa: E402
@@ -35,26 +37,48 @@ def main():
 
     try:
         scanner = load_scanner_output()
-        selected = scanner[
-            scanner["Action"].astype(str).str.upper().isin(("BUY", "SELL"))
-        ]
+        input_errors = []
+        try:
+            indexes = load_index_output()
+        except OptionEngineInputError as error:
+            indexes = None
+            input_errors.append(str(error))
 
-        if not selected.empty:
+        selected = OptionEngineV2._build_stock_candidates(scanner)
+        selected_indexes = OptionEngineV2._build_index_candidates(indexes)
+        selected_count = len(selected) + len(selected_indexes)
+
+        if selected_count:
             print("Connecting to Zerodha...")
             connect()
 
-        provider = ZerodhaOptionProvider() if not selected.empty else None
+        provider = ZerodhaOptionProvider() if selected_count else None
         engine = OptionEngineV2(provider)
-        results, errors = engine.run(scanner)
+        results, errors = engine.run(scanner, indexes)
+        errors = input_errors + errors
         _, history = write_v2_reports(results, errors)
+        synchronize_normalized_reports()
     except (OptionEngineInputError, RuntimeError, ValueError) as error:
         print(f"Option Engine Error: {error}")
         return 1
 
-    active_count = int(results["Active"].sum()) if not results.empty else 0
-    print(f"Stocks selected by scanner: {len(selected)}")
-    print(f"Active option trades: {active_count}")
-    print(f"Watch / avoid: {len(results) - active_count}")
+    if results.empty:
+        confirmed_count = 0
+        momentum_count = 0
+        watch_count = 0
+    else:
+        active = results["Active"].fillna(False).astype(bool)
+        momentum = results["Signal Bucket"].fillna("").astype(str).str.upper().str.startswith(
+            "MOMENTUM"
+        )
+        confirmed_count = int((active & ~momentum).sum())
+        momentum_count = int(momentum.sum())
+        watch_count = len(results) - confirmed_count - momentum_count
+    print(f"Stock option candidates: {len(selected)}")
+    print(f"Indexes selected by market summary: {len(selected_indexes)}")
+    print(f"Confirmed option trades: {confirmed_count}")
+    print(f"Momentum setups: {momentum_count}")
+    print(f"Watch / avoid: {watch_count}")
     print(f"Data errors: {len(errors)}")
     print(f"History: {history}")
     print("Reports generated.")

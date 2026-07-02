@@ -5,6 +5,7 @@
 from pathlib import Path
 import csv
 
+from reports.table_formatter import write_table
 
 OUTPUT_FILE = Path("output/live/market_summary.txt")
 INDEX_OUTPUT_FILE = Path("output/live/index_summary.csv")
@@ -30,22 +31,23 @@ def write_market_summary(file, index_results):
     file.write("MARKET SUMMARY\n")
     file.write("=" * 70 + "\n\n")
 
-    for index_name, value in index_results.items():
-
-        file.write(
-            f"{index_name:<15}"
-            f"{value['change']:>7.2f}%   "
-            f"{value['trend']}\n"
-        )
-
-    file.write("\n")
-    bias = calculate_market_bias(index_results)
-
-    file.write(
-        f"Overall Market Bias : {bias}\n"
+    write_table(
+        file,
+        (
+            (
+                index_name,
+                value["trend"],
+                f"{value['change']:+.2f}%",
+                value.get("close", "-"),
+                value.get("day_high", "-"),
+                value.get("day_low", "-"),
+            )
+            for index_name, value in index_results.items()
+        ),
+        ("INDEX", "TREND", "CHANGE", "CLOSE", "DAY HIGH", "DAY LOW"),
     )
-
-    file.write("\n")
+    bias = calculate_market_bias(index_results)
+    file.write(f"Overall Market Bias: {bias}\n\n")
 
 
 def write_market_report(index_results):

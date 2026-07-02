@@ -39,9 +39,8 @@ TIMEFRAME = "5minute"
 
 LOOKBACK_DAYS = 30
 
-
 # -------------------------------------------------
-# Stocks
+# Stocks (Top 30)
 # -------------------------------------------------
 
 STOCKS = [
@@ -49,17 +48,41 @@ STOCKS = [
     "HDFCBANK",
     "ICICIBANK",
     "SBIN",
+    "AXISBANK",
+    "KOTAKBANK",
+
     "TCS",
-    "BAJFINANCE",
     "INFY",
     "HCLTECH",
     "TECHM",
+    "WIPRO",
+
     "LT",
     "BHARTIARTL",
+
+    "BAJFINANCE",
+    "LICI",
+    "CDSL",
+
     "HINDUNILVR",
+    "ITC",
+    "NESTLEIND",
+
     "SUNPHARMA",
-    "AXISBANK",
-    "KOTAKBANK"
+    "DRREDDY",
+
+    "MARUTI",
+    "M&M",
+    "TATAMOTORS",
+
+    "ULTRACEMCO",
+    "ASIANPAINT",
+
+    "ADANIPORTS",
+    "POWERGRID",
+    "NTPC",
+
+    "TITAN"
 ]
 
 
@@ -72,25 +95,63 @@ INDEXES = {
     "BANKNIFTY": "NIFTY BANK"
 }
 
-
 # -------------------------------------------------
 # Sector Mapping
 # -------------------------------------------------
 
 SECTORS = {
+
+    # Energy
     "RELIANCE": "ENERGY",
+    "NTPC": "POWER",
+    "POWERGRID": "POWER",
+
+    # Banking
     "HDFCBANK": "BANKING",
     "ICICIBANK": "BANKING",
     "SBIN": "BANKING",
+    "AXISBANK": "BANKING",
+    "KOTAKBANK": "BANKING",
+
+    # IT
     "TCS": "IT",
-    "BAJFINANCE": "FINANCIAL SERVICES",
     "INFY": "IT",
     "HCLTECH": "IT",
     "TECHM": "IT",
-    "LT": "INFRASTRUCTURE",
-    "BHARTIARTL": "TELECOM",
+    "WIPRO": "IT",
+
+    # Financial Services
+    "BAJFINANCE": "FINANCIAL SERVICES",
+    "LICI": "FINANCIAL SERVICES",
+    "CDSL": "CAPITAL MARKETS",
+
+    # FMCG
     "HINDUNILVR": "FMCG",
+    "ITC": "FMCG",
+    "NESTLEIND": "FMCG",
+
+    # Pharma
     "SUNPHARMA": "PHARMA",
-    "AXISBANK": "BANKING",
-    "KOTAKBANK": "BANKING",
+    "DRREDDY": "PHARMA",
+
+    # Auto
+    "MARUTI": "AUTO",
+    "M&M": "AUTO",
+    "TATAMOTORS": "AUTO",
+
+    # Infrastructure
+    "LT": "INFRASTRUCTURE",
+    "ADANIPORTS": "INFRASTRUCTURE",
+
+    # Cement
+    "ULTRACEMCO": "CEMENT",
+
+    # Paints
+    "ASIANPAINT": "PAINTS",
+
+    # Telecom
+    "BHARTIARTL": "TELECOM",
+
+    # Consumer
+    "TITAN": "CONSUMER"
 }

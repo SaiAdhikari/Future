@@ -60,6 +60,14 @@ def load_scanner_output(scanner_file=SCANNER_FILE):
         scanner["Opportunity Score"],
         errors="coerce",
     ).fillna(0)
+    scanner["Timing Score"] = pd.to_numeric(
+        scanner["Timing Score"], errors="coerce"
+    ).fillna(0)
+
+    for column in ("Is Late Entry", "Is Confirmed", "Is Momentum", "Is Watchlist"):
+        scanner[column] = scanner[column].map(
+            lambda value: str(value).strip().upper() in ("TRUE", "1", "YES")
+        )
 
     return scanner
 

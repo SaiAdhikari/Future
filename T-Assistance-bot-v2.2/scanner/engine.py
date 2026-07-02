@@ -10,6 +10,7 @@ from scanner.grade import calculate_grade
 from scanner.opportunity import calculate_opportunity
 from scanner.ranking import calculate_rank
 from scanner.reason import calculate_reason
+from scanner.signal_normalizer import normalize_results
 from scanner.status import calculate_status
 from scanner.trend import calculate_trend
 from scoring.scoring import calculate_strength
@@ -23,10 +24,8 @@ def calculate_setup(trend, distance_high, distance_low):
 
     if trend in ("BULLISH", "STRONG BULLISH") and distance_high <= 1:
         return "BREAKOUT CANDIDATE"
-
     if trend in ("BEARISH", "STRONG BEARISH") and distance_low <= 1:
         return "BREAKDOWN CANDIDATE"
-
     return "NO SETUP"
 
 
@@ -39,14 +38,12 @@ def analyze_stock(symbol, nifty_change, historical_data_fn=None):
 
     df = historical_data_fn(symbol)
     df = add_indicators(df)
-
     if len(df) < 20:
         raise ValueError(f"Not enough candle data for {symbol}: {len(df)} rows")
 
     latest = df.iloc[-1]
     trading_date = df.index[-1].date()
     today_df = df[df.index.date == trading_date]
-
     day_open = float(today_df.iloc[0]["Open"])
     day_high = float(today_df["High"].max())
     day_low = float(today_df["Low"].min())
@@ -56,6 +53,8 @@ def analyze_stock(symbol, nifty_change, historical_data_fn=None):
     relative_strength = day_change - float(nifty_change)
     distance_high = ((day_high - close) / day_high) * 100
     distance_low = ((close - day_low) / day_low) * 100
+    distance_breakout_points = max(day_high - close, 0)
+    distance_breakdown_points = max(close - day_low, 0)
     volume_ratio = float(latest["VOL_RATIO"])
     strength = calculate_strength(df)
 
@@ -81,6 +80,10 @@ def analyze_stock(symbol, nifty_change, historical_data_fn=None):
         "relative_strength": round(relative_strength, 2),
         "day_high": round(day_high, 2),
         "day_low": round(day_low, 2),
+        "breakout_level": round(day_high, 2),
+        "breakdown_level": round(day_low, 2),
+        "distance_breakout_points": round(distance_breakout_points, 2),
+        "distance_breakdown_points": round(distance_breakdown_points, 2),
         "distance_high": round(distance_high, 2),
         "distance_low": round(distance_low, 2),
         "strength": strength,
@@ -95,7 +98,6 @@ def analyze_stock(symbol, nifty_change, historical_data_fn=None):
     stock["opportunity_score"] = calculate_opportunity(stock)
     stock["grade"] = calculate_grade(stock["opportunity_score"])
     stock["confidence"] = calculate_confidence(stock["opportunity_score"])
-
     return stock
 
 
@@ -104,17 +106,10 @@ def run_scanner(stocks=None, nifty_change=0.0, historical_data_fn=None):
 
     symbols = STOCKS if stocks is None else stocks
     results = []
-
     for symbol in symbols:
         try:
-            results.append(
-                analyze_stock(symbol, nifty_change, historical_data_fn)
-            )
+            results.append(analyze_stock(symbol, nifty_change, historical_data_fn))
         except Exception:
             logger.exception("Scanner failed for %s", symbol)
-
-    results.sort(
-        key=lambda stock: stock["opportunity_score"],
-        reverse=True,
-    )
-    return results
+    results.sort(key=lambda stock: stock["opportunity_score"], reverse=True)
+    return normalize_results(results)

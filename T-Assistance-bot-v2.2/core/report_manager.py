@@ -9,9 +9,13 @@ from reports.writers.history_writer import archive_live_reports
 from reports.writers.market_writer import write_market_report
 from reports.writers.sector_writer import write_sector_summary
 from reports.writers.watchlist_writer import write_watchlist
+from core.report_consistency import validate_report_consistency
+from scanner.signal_normalizer import NORMALIZED_FIELDS, normalize_results
 
 
 def generate_reports(results, market_results):
+    if any(any(field not in stock for field in NORMALIZED_FIELDS) for stock in results):
+        results = normalize_results(results)
     live_files = [
         write_text_report(results, market_results),
         write_csv_report(results),
@@ -23,4 +27,5 @@ def generate_reports(results, market_results):
         write_breakdown_candidates(results),
     ]
     archive_live_reports(live_files)
+    validate_report_consistency()
     return live_files

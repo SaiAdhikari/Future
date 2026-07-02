@@ -13,6 +13,11 @@ def _number(value):
 
 def build_trade_thesis(scanner_row, snapshot, analysis, confluence):
     action = str(scanner_row["Action"]).upper()
+    asset_label = (
+        "index"
+        if str(scanner_row.get("Asset Type", "")).upper() == "INDEX"
+        else "stock"
+    )
     trend = str(scanner_row.get("Trend", "")).upper()
     setup = str(scanner_row.get("Setup", "")).upper()
     strength = _number(scanner_row.get("Strength"))
@@ -25,7 +30,7 @@ def build_trade_thesis(scanner_row, snapshot, analysis, confluence):
     cautions = []
 
     if trend:
-        positives.append(f"stock trend is {trend.lower()}")
+        positives.append(f"{asset_label} trend is {trend.lower()}")
     if "BREAKOUT" in setup:
         positives.append("scanner identified a breakout setup")
     elif "BREAKDOWN" in setup:
@@ -34,7 +39,7 @@ def build_trade_thesis(scanner_row, snapshot, analysis, confluence):
     if strength is not None:
         aligned = strength > 0 if action == "BUY" else strength < 0
         (positives if aligned else cautions).append(
-            f"stock strength is {strength:g}"
+            f"{asset_label} strength is {strength:g}"
         )
     if relative_strength is not None:
         aligned = relative_strength > 0 if action == "BUY" else relative_strength < 0
@@ -43,9 +48,9 @@ def build_trade_thesis(scanner_row, snapshot, analysis, confluence):
         )
     if stock_volume_ratio is not None:
         if stock_volume_ratio >= 1.5:
-            positives.append(f"stock volume is {stock_volume_ratio:.2f}x average")
+            positives.append(f"{asset_label} volume is {stock_volume_ratio:.2f}x average")
         elif stock_volume_ratio < 1:
-            cautions.append(f"stock volume is only {stock_volume_ratio:.2f}x average")
+            cautions.append(f"{asset_label} volume is only {stock_volume_ratio:.2f}x average")
 
     if vwap is not None and spot is not None:
         if spot > vwap:

@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from reports.table_formatter import write_table
 from scanner.sectors import calculate_sector_strength
 
 
@@ -12,16 +13,17 @@ def write_sector_summary(results):
 
     with OUTPUT_FILE.open("w", encoding="utf-8") as file:
         file.write("SECTOR SUMMARY\n")
-        file.write("=" * 78 + "\n")
-        file.write(
-            f"{'Sector':<22}{'Avg Rank':>12}{'Avg Strength':>16}"
-            f"{'Bullish':>12}{'Bearish':>12}\n"
+        file.write("=" * 78 + "\n\n")
+        write_table(
+            file,
+            (
+                (
+                    sector["sector"], f"{sector['avg_rank']:.1f}",
+                    f"{sector['avg_strength']:.1f}", sector["bullish"], sector["bearish"],
+                )
+                for sector in sectors
+            ),
+            ("SECTOR", "AVG RANK", "AVG STRENGTH", "BULLISH", "BEARISH"),
         )
-        for sector in sectors:
-            file.write(
-                f"{sector['sector']:<22}{sector['avg_rank']:>12.1f}"
-                f"{sector['avg_strength']:>16.1f}{sector['bullish']:>12}"
-                f"{sector['bearish']:>12}\n"
-            )
 
     return OUTPUT_FILE

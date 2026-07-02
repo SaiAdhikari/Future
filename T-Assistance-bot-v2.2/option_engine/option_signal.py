@@ -4,6 +4,7 @@ import math
 
 import pandas as pd
 
+from option_engine.intraday_rules import build_intraday_underlying_plan
 from option_engine.option_config import (
     MAX_RISK_PERCENT,
     MIN_RISK_PERCENT,
@@ -145,6 +146,9 @@ def build_option_signals(scanner):
 
     for _, row in scanner.iterrows():
         action = str(row["Action"]).strip().upper()
+        signal_stage = str(row["Signal Stage"]).strip().upper()
+        trade_status = str(row["Trade Status"]).strip().upper()
+        canonical_bias = str(row["Option Bias"]).strip().upper()
         if action == "AVOID":
             continue
 
@@ -156,7 +160,7 @@ def build_option_signals(scanner):
         reason = "" if pd.isna(row["Reason"]) else str(row["Reason"])
 
         option_type = "CE" if action == "BUY" else "PE" if action == "SELL" else ""
-        option_bias = "WATCH"
+        option_bias = canonical_bias
         suggested_option = ""
         atm_strike = pd.NA
         disposition = "WATCH"
@@ -169,21 +173,22 @@ def build_option_signals(scanner):
             "risk_reward": "",
         }
 
-        if action in ACTIVE_ACTIONS and _valid_price(close):
+        confirmed = signal_stage in ("CONFIRMED BUY", "CONFIRMED SELL")
+        if confirmed and action in ACTIVE_ACTIONS and _valid_price(close):
             atm_strike = nearest_atm_strike(close)
             if score >= 60:
                 try:
-                    levels = calculate_underlying_levels(
+                    levels = build_intraday_underlying_plan(
+                        "STOCK",
+                        stock,
                         action,
                         close,
                         row["Day High"],
                         row["Day Low"],
                     )
                 except ValueError as error:
-                    option_bias = "WATCH / AVOID OPTION"
                     reason = _reason_with_note(reason, str(error))
                 else:
-                    option_bias = "BUY CALL" if action == "BUY" else "BUY PUT"
                     suggested_option = suggested_option_symbol(
                         stock,
                         atm_strike,
@@ -191,30 +196,31 @@ def build_option_signals(scanner):
                     )
                     reason = _reason_with_note(
                         reason,
-                        "Target and stop are based on underlying price",
+                        levels["note"],
                     )
                     disposition = "ACTIVE"
             else:
-                option_bias = "WATCH / AVOID OPTION"
                 reason = _reason_with_note(reason, "Option signal score below 60")
-        elif action in ACTIVE_ACTIONS:
-            option_bias = "WATCH / AVOID OPTION"
+        elif confirmed and action in ACTIVE_ACTIONS:
             reason = _reason_with_note(reason, "Missing or invalid stock close price")
-        elif action != "OBSERVE":
-            reason = _reason_with_note(reason, f"Stock action {action or 'UNKNOWN'} is not active")
+        elif not confirmed:
+            reason = _reason_with_note(reason, f"Canonical signal stage {signal_stage} is not confirmed")
 
         records.append(
             {
                 "Asset Type": "STOCK",
                 "Stock": stock,
                 "Sector": row["Sector"],
+                "Signal Stage": signal_stage,
+                "Action": action,
+                "Trade Status": trade_status,
+                "Option Bias": option_bias,
                 "Stock Action": action,
                 "Stock Trend": row["Trend"],
                 "Stock Close": close,
                 "Suggested Option": suggested_option,
                 "Option Type": option_type,
                 "ATM Strike": atm_strike,
-                "Option Bias": option_bias,
                 "Option Signal Score": score,
                 "Trade Quality": quality,
                 "Signal Confidence": confidence,
@@ -272,7 +278,7 @@ def build_index_option_signals(indexes):
             option_type = "PE"
             option_bias = "BUY PUT"
         else:
-            action = "OBSERVE"
+            action = "WATCH"
             option_type = ""
             option_bias = "WATCH"
 
@@ -292,14 +298,15 @@ def build_index_option_signals(indexes):
         if action in ACTIVE_ACTIONS and score >= 60 and _valid_price(close):
             try:
                 atm_strike = nearest_index_atm_strike(index_name, close)
-                levels = calculate_underlying_levels(
+                levels = build_intraday_underlying_plan(
+                    "INDEX",
+                    index_name,
                     action,
                     close,
                     row["Day High"],
                     row["Day Low"],
                 )
             except (TypeError, ValueError) as error:
-                option_bias = "WATCH / AVOID OPTION"
                 reason = _reason_with_note(reason, str(error))
             else:
                 suggested_option = suggested_option_symbol(
@@ -309,7 +316,7 @@ def build_index_option_signals(indexes):
                 )
                 reason = _reason_with_note(
                     reason,
-                    "Target and stop are based on underlying index",
+                    levels["note"],
                 )
                 disposition = "ACTIVE"
 
@@ -318,13 +325,20 @@ def build_index_option_signals(indexes):
                 "Asset Type": "INDEX",
                 "Stock": index_name,
                 "Sector": "INDEX",
+                "Signal Stage": (
+                    f"CONFIRMED {action}" if action in ACTIVE_ACTIONS else "WATCH"
+                ),
+                "Action": action,
+                "Trade Status": (
+                    "WAITING FOR ENTRY" if action in ACTIVE_ACTIONS else "NOT ACTIVE"
+                ),
+                "Option Bias": option_bias,
                 "Stock Action": action,
                 "Stock Trend": trend,
                 "Stock Close": close,
                 "Suggested Option": suggested_option,
                 "Option Type": option_type,
                 "ATM Strike": atm_strike,
-                "Option Bias": option_bias,
                 "Option Signal Score": score,
                 "Trade Quality": quality,
                 "Signal Confidence": confidence,
