@@ -10,6 +10,7 @@ if __package__ in (None, ""):
 
 from core.session_manager import connect  # noqa: E402
 from core.report_sync import synchronize_normalized_reports  # noqa: E402
+from reports.v23_report_manager import generate_v23_reports  # noqa: E402
 from option_engine.option_config import OPTION_LOG_FILE  # noqa: E402
 from option_engine.option_loader import (  # noqa: E402
     OptionEngineInputError,
@@ -58,6 +59,7 @@ def main():
         errors = input_errors + errors
         _, history = write_v2_reports(results, errors)
         synchronize_normalized_reports()
+        generate_v23_reports()
     except (OptionEngineInputError, RuntimeError, ValueError) as error:
         print(f"Option Engine Error: {error}")
         return 1

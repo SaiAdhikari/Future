@@ -109,6 +109,9 @@ class SignalNormalizationTests(unittest.TestCase):
                     "Signal Age": normalized["signal_age"],
                     "Option Symbol": "RELIANCE100CE",
                     "CE/PE": "CE",
+                    "Strike": 100,
+                    "Current ATM Strike": 100,
+                    "Stock Trend": "STRONG BULLISH",
                     "LTP": 100,
                     "Entry": 100,
                     "SL": 80,
@@ -128,6 +131,8 @@ class SignalNormalizationTests(unittest.TestCase):
                     pd.DataFrame([row])
                 )
                 self.assertEqual(first.iloc[0]["Trade Status"], "ACTIVE")
+                self.assertTrue(first.iloc[0]["Fresh Entry Allowed"])
+                self.assertEqual(first.iloc[0]["Current Setup Status"], "FRESH TRADABLE")
                 self.assertEqual(open_trades.iloc[0]["Entry"], 100)
 
                 changed = dict(row)
@@ -151,6 +156,116 @@ class SignalNormalizationTests(unittest.TestCase):
                 self.assertEqual(second.iloc[0]["Option SL"], 80)
                 self.assertEqual(second.iloc[0]["Option Target 1"], 120)
                 self.assertEqual(second_open.iloc[0]["Entry"], 100)
+                self.assertFalse(second.iloc[0]["Fresh Entry Allowed"])
+                self.assertEqual(second.iloc[0]["Current Setup Status"], "ACTIVE OLD TRADE")
+
+                drifted = dict(changed)
+                drifted["Current ATM Strike"] = 110
+                drifted["LTP"] = 115
+                drifted_result, _, _ = trade_tracker.update_trade_state(
+                    pd.DataFrame([drifted])
+                )
+                self.assertTrue(drifted_result.iloc[0]["Strike Drifted"])
+                self.assertTrue(drifted_result.iloc[0]["Entry Missed"])
+                self.assertTrue(drifted_result.iloc[0]["Gap Up Old Trade"])
+
+                reversal = dict(drifted)
+                reversal["Stock Trend"] = "STRONG BEARISH"
+                reversal_result, reversal_open, _ = trade_tracker.update_trade_state(
+                    pd.DataFrame([reversal])
+                )
+                self.assertTrue(reversal_result.iloc[0]["Reversal Warning"])
+                self.assertEqual(
+                    reversal_result.iloc[0]["Current Setup Status"],
+                    "EXIT / INVALIDATED",
+                )
+                self.assertEqual(reversal_open.iloc[0]["Status"], "ACTIVE")
+
+                changed_contract = dict(changed)
+                changed_contract["Option Symbol"] = "RELIANCE110CE"
+                changed_contract["CE/PE"] = "CE"
+                third, third_open, _ = trade_tracker.update_trade_state(
+                    pd.DataFrame([changed_contract])
+                )
+                self.assertEqual(len(third_open), 1)
+                self.assertEqual(third.iloc[0]["Option Symbol"], "RELIANCE100CE")
+                self.assertEqual(third.iloc[0]["Option Entry"], 100)
+
+                stop_hit = dict(row)
+                stop_hit["LTP"] = 70
+                _, open_after_stop, closed_after_stop = trade_tracker.update_trade_state(
+                    pd.DataFrame([stop_hit])
+                )
+                self.assertTrue(open_after_stop.empty)
+                self.assertEqual(closed_after_stop.iloc[-1]["Status"], "SL HIT")
+
+                _, same_signal_open, _ = trade_tracker.update_trade_state(
+                    pd.DataFrame([row])
+                )
+                self.assertTrue(same_signal_open.empty)
+
+                new_signal = dict(row)
+                new_signal["Signal Created Time"] = "2026-07-02 11:00:00"
+                _, new_signal_open, _ = trade_tracker.update_trade_state(
+                    pd.DataFrame([new_signal])
+                )
+                self.assertEqual(len(new_signal_open), 1)
+            finally:
+                for active_patch in reversed(patches):
+                    active_patch.stop()
+
+    def test_missed_entry_is_not_created_as_a_fresh_trade(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            patches = (
+                patch.object(signal_normalizer, "SIGNAL_REGISTRY_FILE", root / "registry.csv"),
+                patch.object(trade_tracker, "TRADE_STATE_FILE", root / "trades.csv"),
+                patch.object(trade_tracker, "TRADE_JOURNAL_FILE", root / "journal.csv"),
+                patch.object(signal_lifecycle, "SIGNAL_TIMELINE_FILE", root / "timeline.csv"),
+            )
+            for active_patch in patches:
+                active_patch.start()
+            try:
+                normalized = signal_normalizer.normalize_results(
+                    [stock()], "2026-07-03 10:00:00"
+                )[0]
+                row = {
+                    "Asset Type": "STOCK",
+                    "Stock": "RELIANCE",
+                    "Sector": "ENERGY",
+                    "Spot Price": 100,
+                    "Stock Action": "BUY",
+                    "Stock Trend": "STRONG BULLISH",
+                    "Signal Bucket": "CONFIRMED",
+                    "Signal Stage": normalized["signal_stage"],
+                    "Action": normalized["action"],
+                    "Trade Status": normalized["trade_status"],
+                    "Option Bias": normalized["option_bias"],
+                    "Signal Created Time": normalized["signal_created_time"],
+                    "Timing Score": 100,
+                    "Option Symbol": "RELIANCE100CE",
+                    "CE/PE": "CE",
+                    "Strike": 100,
+                    "Current ATM Strike": 100,
+                    "LTP": 115,
+                    "Entry": 115,
+                    "SL": 92,
+                    "Target": 150,
+                    "Target 2": 175,
+                    "Option Move From Signal %": 15,
+                    "Late Option Entry": False,
+                    "Active": True,
+                }
+                classified, open_trades, _ = trade_tracker.update_trade_state(
+                    pd.DataFrame([row])
+                )
+                self.assertTrue(open_trades.empty)
+                self.assertFalse(classified.iloc[0]["Fresh Entry Allowed"])
+                self.assertTrue(classified.iloc[0]["Entry Missed"])
+                self.assertEqual(
+                    classified.iloc[0]["Current Setup Status"],
+                    "MISSED / LATE ENTRY",
+                )
             finally:
                 for active_patch in reversed(patches):
                     active_patch.stop()

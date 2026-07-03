@@ -29,6 +29,7 @@ COLUMNS = {
     "trade_status": "Trade Status",
     "option_bias": "Option Bias",
     "timing_score": "Timing Score",
+    "opportunity_remaining_pct": "Opportunity Remaining %",
     "grade": "Grade",
     "confidence": "Confidence",
     "reason": "Reason",
@@ -39,6 +40,17 @@ COLUMNS = {
     "is_confirmed": "Is Confirmed",
     "is_momentum": "Is Momentum",
     "is_watchlist": "Is Watchlist",
+    "entry_style": "Entry Style",
+    "ideal_entry_zone": "Ideal Entry Zone",
+    "current_price": "Current Price",
+    "entry_distance_pct": "Distance %",
+    "entry_quality": "Entry Quality",
+    "rr_now": "RR Now",
+    "rr_after_pullback": "RR After Pullback",
+    "entry_status": "Entry Status",
+    "entry_trigger": "Entry Trigger",
+    "entry_reference": "Entry Reference",
+    "entry_reason": "Entry Reason",
 }
 
 
@@ -68,6 +80,9 @@ def write_csv_report(results):
     if df.empty:
         df = pd.DataFrame(columns=COLUMNS.values())
     else:
+        for source in COLUMNS:
+            if source not in df.columns:
+                df[source] = ""
         df = df[list(COLUMNS)].rename(columns=COLUMNS)
     df.to_csv(OUTPUT_FILE, index=False)
     return OUTPUT_FILE

@@ -16,6 +16,7 @@ from option_engine.option_selector import (
     nearest_index_atm_strike,
     suggested_option_symbol,
 )
+from scanner.signal_normalizer import normalize_index_signal
 
 
 ACTIVE_ACTIONS = {"BUY", "SELL"}
@@ -294,14 +295,34 @@ def build_index_option_signals(indexes):
             "risk_reward": "",
         }
         reason = f"Index trend {trend}; day change {float(change):+.2f}%"
+        lifecycle = normalize_index_signal(
+            index_name,
+            trend,
+            action,
+            close,
+            score,
+            confidence,
+            reason,
+        )
+        effective_action = lifecycle["action"]
+        effective_option_type = (
+            "CE" if effective_action == "BUY"
+            else "PE" if effective_action == "SELL"
+            else ""
+        )
 
-        if action in ACTIVE_ACTIONS and score >= 60 and _valid_price(close):
+        if (
+            lifecycle["signal_stage"].startswith("CONFIRMED")
+            and effective_action in ACTIVE_ACTIONS
+            and score >= 60
+            and _valid_price(close)
+        ):
             try:
                 atm_strike = nearest_index_atm_strike(index_name, close)
                 levels = build_intraday_underlying_plan(
                     "INDEX",
                     index_name,
-                    action,
+                    effective_action,
                     close,
                     row["Day High"],
                     row["Day Low"],
@@ -312,7 +333,7 @@ def build_index_option_signals(indexes):
                 suggested_option = suggested_option_symbol(
                     index_name,
                     atm_strike,
-                    option_type,
+                    effective_option_type,
                 )
                 reason = _reason_with_note(
                     reason,
@@ -325,19 +346,15 @@ def build_index_option_signals(indexes):
                 "Asset Type": "INDEX",
                 "Stock": index_name,
                 "Sector": "INDEX",
-                "Signal Stage": (
-                    f"CONFIRMED {action}" if action in ACTIVE_ACTIONS else "WATCH"
-                ),
-                "Action": action,
-                "Trade Status": (
-                    "WAITING FOR ENTRY" if action in ACTIVE_ACTIONS else "NOT ACTIVE"
-                ),
-                "Option Bias": option_bias,
-                "Stock Action": action,
+                "Signal Stage": lifecycle["signal_stage"],
+                "Action": lifecycle["action"],
+                "Trade Status": lifecycle["trade_status"],
+                "Option Bias": lifecycle["option_bias"],
+                "Stock Action": effective_action,
                 "Stock Trend": trend,
                 "Stock Close": close,
                 "Suggested Option": suggested_option,
-                "Option Type": option_type,
+                "Option Type": effective_option_type,
                 "ATM Strike": atm_strike,
                 "Option Signal Score": score,
                 "Trade Quality": quality,

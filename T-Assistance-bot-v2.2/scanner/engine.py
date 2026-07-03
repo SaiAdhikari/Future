@@ -14,6 +14,7 @@ from scanner.signal_normalizer import normalize_results
 from scanner.status import calculate_status
 from scanner.trend import calculate_trend
 from scoring.scoring import calculate_strength
+from entry_optimizer import optimize_entry
 
 
 logger = logging.getLogger(__name__)
@@ -98,7 +99,8 @@ def analyze_stock(symbol, nifty_change, historical_data_fn=None):
     stock["opportunity_score"] = calculate_opportunity(stock)
     stock["grade"] = calculate_grade(stock["opportunity_score"])
     stock["confidence"] = calculate_confidence(stock["opportunity_score"])
-    return stock
+    # Additive execution guidance only; scanner classifications above are final.
+    return optimize_entry(stock, df)
 
 
 def run_scanner(stocks=None, nifty_change=0.0, historical_data_fn=None):

@@ -11,7 +11,9 @@ OUTPUT_FILE = Path("output/live/scanner.txt")
 
 SUMMARY_HEADERS = (
     "SYMBOL", "SIGNAL STAGE", "ACTION", "TRADE STATUS", "OPTION BIAS",
-    "TREND", "SCORE", "GRADE", "CONF.",
+    "TREND", "SCORE", "GRADE", "CONF.", "Underlying Style", "Underlying Zone",
+    "Stock Price", "Distance %", "Underlying Quality", "Underlying Status",
+    "RR Now", "RR Pullback",
 )
 SECTION_NAMES = (
     "CONFIRMED TRADES",
@@ -66,6 +68,23 @@ def _write_card(file, stock):
         f"{stock['grade']} / {stock['confidence']}\n"
     )
 
+    file.write("\nUNDERLYING ENTRY VIEW — REFERENCE ONLY — NOT OPTION ENTRY\n")
+    file.write(f"Underlying Style  : {stock.get('entry_style', '-')}\n")
+    file.write(f"Underlying Zone   : {stock.get('ideal_entry_zone', '-')}\n")
+    file.write(
+        f"Current / Distance : {stock.get('current_price', stock.get('close', '-'))} / "
+        f"{stock.get('entry_distance_pct', '-')}%\n"
+    )
+    file.write(f"Underlying Quality: {stock.get('entry_quality', '-')}\n")
+    file.write(f"Underlying Status : {stock.get('entry_status', '-')}\n")
+    file.write(
+        f"RR Now / Pullback* : {stock.get('rr_now', '-')} / "
+        f"{stock.get('rr_after_pullback', '-')}\n"
+    )
+    file.write("* Entry Optimizer estimate; scanner targets remain unchanged.\n")
+    file.write(f"Single Trigger     : {stock.get('entry_trigger', '-')}\n")
+    file.write(f"Entry Reason       : {stock.get('entry_reason', '-')}\n")
+
     file.write("\nTECHNICAL DETAILS\n")
     file.write(f"Trend / Setup      : {stock['trend']} / {stock['setup_type']}\n")
     file.write(f"Rank / Strength    : {stock['rank_score']} / {stock['strength']}\n")
@@ -98,8 +117,19 @@ def _write_section(file, title, stocks):
 
 
 def _summary_text(results):
+    def row(stock):
+        return normalized_row(stock) + [
+            stock.get("entry_style", "-"),
+            stock.get("ideal_entry_zone", "-"),
+            stock.get("current_price", stock.get("close", "-")),
+            stock.get("entry_distance_pct", "-"),
+            stock.get("entry_quality", "-"),
+            stock.get("entry_status", "-"),
+            stock.get("rr_now", "-"),
+            stock.get("rr_after_pullback", "-"),
+        ]
     return format_table(
-        (normalized_row(stock) for stock in results),
+        (row(stock) for stock in results),
         SUMMARY_HEADERS,
     )
 

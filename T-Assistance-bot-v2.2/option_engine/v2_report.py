@@ -5,6 +5,13 @@ import shutil
 
 import pandas as pd
 
+from entry_optimizer.premium_report import (
+    CSV_FILE as PREMIUM_ENTRY_CSV,
+    HEADERS as PREMIUM_ENTRY_HEADERS,
+    TEXT_FILE as PREMIUM_ENTRY_TEXT,
+    premium_row,
+    write_premium_entry_reports,
+)
 from reports.table_formatter import short_text, write_table
 from option_engine.option_config import (
     INDEX_OPTION_DASHBOARD_TEXT,
@@ -15,6 +22,7 @@ from option_engine.option_config import (
     OPTION_DASHBOARD_TEXT,
     OPTION_HISTORY_DIR,
     OPTION_OVERVIEW_TEXT,
+    OPTION_ROOT_WATCHLIST_TEXT,
     OPTION_SIGNALS_CSV,
     OPTION_SIGNALS_TEXT,
     OPTION_WATCHLIST_TEXT,
@@ -59,17 +67,44 @@ def _momentum_rows(frame):
     return frame[_signal_types(frame).str.contains("MOMENTUM")] if not frame.empty else frame
 
 
+def _flag(frame, column):
+    if frame.empty or column not in frame.columns:
+        return pd.Series(False, index=frame.index)
+    return frame[column].map(_as_bool)
+
+
 SUMMARY_HEADERS = (
-    "STOCK", "SIGNAL STAGE", "ACTION", "TRADE STATUS", "OPTION BIAS",
-    "OPTION", "ENTRY", "SCORE", "CONF.",
+    "Stock", "Stage", "Option", "Entry", "SL", "T1", "T2", "Score",
+    "Quality", "Setup", "Status", "Note",
 )
 
 
-def _confirmed_rows(frame):
+def _fresh_rows(frame):
+    return frame[_flag(frame, "Fresh Entry Allowed")] if not frame.empty else frame
+
+
+def _active_old_rows(frame):
+    if frame.empty or "Current Setup Status" not in frame.columns:
+        return frame.iloc[0:0].copy()
+    return frame[
+        frame["Current Setup Status"].fillna("").astype(str).str.upper().eq(
+            "ACTIVE OLD TRADE"
+        )
+    ]
+
+
+def _missed_rows(frame):
     if frame.empty:
         return frame
-    has_trade = frame.get("Trade ID", pd.Series("", index=frame.index)).fillna("").astype(str).ne("")
-    return frame[_signal_types(frame).str.startswith("CONFIRMED") & ~has_trade]
+    tracked = frame.get("Trade ID", pd.Series("", index=frame.index)).fillna("").astype(str).ne("")
+    return frame[
+        (_flag(frame, "Entry Missed") | _signal_types(frame).eq("LATE ENTRY"))
+        & ~tracked
+    ]
+
+
+def _reversal_rows(frame):
+    return frame[_flag(frame, "Reversal Warning")] if not frame.empty else frame
 
 
 def _prepare_watch_rows(frame):
@@ -100,14 +135,29 @@ def _summary_row(row):
     return (
         _pick(row, "Stock"),
         _pick(row, "Signal Stage", "Signal Type"),
-        _pick(row, "Action", "Stock Action"),
-        _pick(row, "Trade Status", "Status", "Lifecycle Status"),
-        _pick(row, "Option Bias"),
         _pick(row, "Option Symbol"),
         _pick(row, "Option Entry", "Entry"),
+        _pick(row, "Option SL", "SL"),
+        _pick(row, "Option Target 1", "Target"),
+        _pick(row, "Option Target 2", "Target 2"),
         _pick(row, "Signal Score"),
-        _pick(row, "Confidence"),
+        _pick(row, "Trade Quality"),
+        _pick(row, "Current Setup Status"),
+        _pick(row, "Trade Status", "Status", "Lifecycle Status"),
+        short_text(_classification_note(row), 54),
     )
+
+
+def _classification_note(row):
+    if _as_bool(row.get("Reversal Warning")):
+        return "Current scanner direction conflicts: EXIT / INVALIDATED"
+    if _as_bool(row.get("Gap Up Old Trade")):
+        return "Previous-day trade; option has gapped away from entry"
+    if _as_bool(row.get("Strike Drifted")):
+        return "Current ATM has moved away from the original ATM"
+    if _as_bool(row.get("Entry Missed")):
+        return "Entry already missed; do not treat as a fresh trade"
+    return _pick(row, "Option Eligibility Note", "Trade Cautions", "Notes")
 
 
 def _summary_frame(*frames):
@@ -176,6 +226,19 @@ def _timeline_lines(value):
     return lines or ["No lifecycle transition recorded yet"]
 
 
+def _write_premium_table(file, rows):
+    file.write("OPTION PREMIUM ENTRY VIEW — FINAL ACTIONABLE ENTRY\n")
+    file.write("Use this for BUY NOW / WAIT. It is based on the selected CE/PE premium, not the stock price.\n")
+    write_table(
+        file,
+        (premium_row(row) for _, row in rows.iterrows()),
+        PREMIUM_ENTRY_HEADERS,
+    )
+    file.write(
+        "Fresh/confirmed labels describe the scanner signal. Enter immediately only when this premium view says BUY NOW.\n\n"
+    )
+
+
 def _write_trade_card(file, row):
     action = _pick(row, "Action", "Stock Action")
     signal_type = _pick(row, "Signal Stage", "Signal Type")
@@ -190,6 +253,19 @@ def _write_trade_card(file, row):
     file.write(f"Signal Type      : {signal_type}\n")
     file.write(f"Action           : {action}\n")
     file.write(f"Trade Status     : {status}\n")
+    file.write(f"Current Setup    : {_pick(row, 'Current Setup Status')}\n")
+    file.write(
+        f"Fresh Entry      : {'YES' if _as_bool(row.get('Fresh Entry Allowed')) else 'NO'}\n"
+    )
+    file.write(
+        f"Entry Missed     : {'YES' if _as_bool(row.get('Entry Missed')) else 'NO'}\n"
+    )
+    if _as_bool(row.get("Gap Up Old Trade")):
+        file.write("Old Trade Gap    : YES — do not chase as a fresh entry\n")
+    if _as_bool(row.get("Strike Drifted")):
+        file.write("Strike Drift     : YES — locked strike differs from current ATM\n")
+    if _as_bool(row.get("Reversal Warning")):
+        file.write("Reversal Warning: EXIT / INVALIDATED\n")
     file.write(f"Option Bias      : {_pick(row, 'Option Bias')}\n")
     file.write(f"Signal Time      : {_pick(row, 'Signal Created Time', 'Created At')}\n")
     file.write(f"Signal Age       : {_pick(row, 'Signal Age')}\n")
@@ -198,6 +274,20 @@ def _write_trade_card(file, row):
         f"{_pick(row, 'Trade Quality')}\n"
     )
     file.write(f"Option           : {_pick(row, 'Option Symbol')}\n")
+    file.write("\nOPTION PREMIUM ENTRY VIEW — FINAL ACTIONABLE ENTRY\n")
+    file.write(f"Premium Now / EMA8: {_pick(row, 'premium_current')} / {_pick(row, 'premium_ema8')}\n")
+    file.write(
+        f"Support / Resistance: {_pick(row, 'premium_support')} / "
+        f"{_pick(row, 'premium_resistance')}\n"
+    )
+    file.write(f"Entry View       : {_pick(row, 'premium_entry_status')}\n")
+    file.write(f"Ideal Entry Zone : {_pick(row, 'premium_ideal_entry_zone')}\n")
+    file.write(f"Entry Quality    : {_pick(row, 'premium_entry_quality')}\n")
+    file.write(f"RR Now / Ideal   : {_pick(row, 'rr_now')} / {_pick(row, 'rr_ideal')}\n")
+    file.write(f"Signal Time      : {_pick(row, 'premium_signal_time', 'Signal Created Time')}\n")
+    file.write(f"Entry Time       : {_pick(row, 'premium_entry_time')}\n")
+    file.write(f"Simple Note      : {_pick(row, 'premium_entry_note')}\n")
+    file.write("\nFIXED TRADE PLAN\n")
     file.write(
         "Entry / SL / T1 / T2: "
         f"{_pick(row, 'Option Entry', 'Entry')} / {_pick(row, 'Option SL', 'SL')} / "
@@ -254,7 +344,10 @@ def _write_section(file, title, rows):
 
 
 def _write_text(path, title, results, errors, open_trades, closed_trades, expired):
-    confirmed = _confirmed_rows(results)
+    fresh = _fresh_rows(results)
+    active_old = _active_old_rows(open_trades)
+    missed = _missed_rows(results)
+    reversals = _reversal_rows(open_trades)
     momentum = _momentum_rows(results)
     prepare_watch = _prepare_watch_rows(results)
     avoid = _avoid_rows(results)
@@ -266,6 +359,7 @@ def _write_text(path, title, results, errors, open_trades, closed_trades, expire
         file.write(f"{title}\n")
         file.write("=" * 80 + "\n")
         file.write(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
+        _write_premium_table(file, results)
         file.write("SIGNAL SUMMARY\n")
         write_table(file, (_summary_row(row) for _, row in summary.iterrows()), SUMMARY_HEADERS)
         file.write(
@@ -273,11 +367,13 @@ def _write_text(path, title, results, errors, open_trades, closed_trades, expire
             "Momentum setups are early opportunities, not confirmed trades.\n\n"
         )
 
-        _write_section(file, "CONFIRMED TRADES", confirmed)
+        _write_section(file, "FRESH TRADES", fresh)
+        _write_section(file, "ACTIVE OLD TRADES", active_old)
+        _write_section(file, "MISSED / LATE ENTRIES", missed)
+        _write_section(file, "REVERSAL WARNINGS", reversals)
         _write_section(file, "MOMENTUM SETUPS", momentum)
         _write_section(file, "PREPARE / WATCH", prepare_watch)
         _write_section(file, "AVOID", avoid)
-        _write_section(file, "TRACKED OPEN TRADES", open_trades)
         _write_section(file, "CLOSED TRADES", closed.tail(8).iloc[::-1])
 
         if errors:
@@ -308,6 +404,40 @@ def _write_momentum_summary(results):
         _write_section(file, "MOMENTUM SETUPS", momentum)
 
 
+def _as_bool(value):
+    if value is None or pd.isna(value):
+        return False
+    if isinstance(value, str):
+        return value.strip().upper() in ("TRUE", "1", "YES")
+    return bool(value)
+
+
+def _write_option_table(path, title, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as file:
+        file.write(f"{title}\n")
+        file.write("=" * 100 + "\n\n")
+        write_table(file, (_summary_row(row) for _, row in rows.iterrows()), SUMMARY_HEADERS)
+
+
+def _write_option_overview(path, title, results, open_trades, closed_trades):
+    sections = (
+        ("FRESH TRADES", _fresh_rows(results)),
+        ("ACTIVE OLD TRADES", _active_old_rows(open_trades)),
+        ("MISSED / LATE ENTRIES", _missed_rows(results)),
+        ("REVERSAL WARNINGS", _reversal_rows(open_trades)),
+        ("CLOSED TRADES", closed_trades.tail(8).iloc[::-1]),
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as file:
+        file.write(f"{title}\n")
+        file.write("=" * 100 + "\n\n")
+        _write_premium_table(file, results)
+        for section, rows in sections:
+            file.write(f"{section}\n")
+            write_table(file, (_summary_row(row) for _, row in rows.iterrows()), SUMMARY_HEADERS)
+
+
 def _archive(paths):
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     destination = OPTION_HISTORY_DIR / timestamp
@@ -331,7 +461,6 @@ def _remove_stale_reports():
         OPTION_WATCHLIST_TEXT,
         INDEX_OPTION_DASHBOARD_TEXT,
         INDEX_OPTION_WATCHLIST_TEXT,
-        OPTION_OVERVIEW_TEXT,
     ):
         try:
             path.unlink()
@@ -356,6 +485,7 @@ def write_v2_reports(results, errors=None):
     INDEX_OPTION_SIGNALS_CSV.parent.mkdir(parents=True, exist_ok=True)
     stock_results.to_csv(OPTION_SIGNALS_CSV, index=False)
     index_results.to_csv(INDEX_OPTION_SIGNALS_CSV, index=False)
+    write_premium_entry_reports(results)
 
     _write_text(
         OPTION_SIGNALS_TEXT,
@@ -376,6 +506,26 @@ def write_v2_reports(results, errors=None):
         index_expired,
     )
     _write_momentum_summary(results)
+    if results.empty:
+        watchlist = results
+    else:
+        active = results["Active"].fillna(False).map(_as_bool)
+        stages = _signal_types(results)
+        watchlist = results[
+            ~active
+            | stages.str.contains("MOMENTUM")
+            | stages.isin(("LATE ENTRY", "AVOID"))
+            | _flag(results, "Entry Missed")
+            | _flag(results, "Reversal Warning")
+        ]
+    _write_option_overview(
+        OPTION_OVERVIEW_TEXT,
+        "OPTION ENGINE OVERVIEW",
+        results,
+        open_trades,
+        closed_trades,
+    )
+    _write_option_table(OPTION_ROOT_WATCHLIST_TEXT, "OPTION WATCHLIST", watchlist)
     _remove_stale_reports()
 
     paths = (
@@ -384,5 +534,9 @@ def write_v2_reports(results, errors=None):
         INDEX_OPTION_SIGNALS_CSV,
         INDEX_OPTION_SIGNALS_TEXT,
         MOMENTUM_SUMMARY_TEXT,
+        OPTION_OVERVIEW_TEXT,
+        OPTION_ROOT_WATCHLIST_TEXT,
+        PREMIUM_ENTRY_TEXT,
+        PREMIUM_ENTRY_CSV,
     )
     return paths, _archive(paths)

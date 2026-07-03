@@ -63,6 +63,11 @@ def load_scanner_output(scanner_file=SCANNER_FILE):
     scanner["Timing Score"] = pd.to_numeric(
         scanner["Timing Score"], errors="coerce"
     ).fillna(0)
+    if "Opportunity Remaining %" not in scanner.columns:
+        scanner["Opportunity Remaining %"] = scanner["Timing Score"]
+    scanner["Opportunity Remaining %"] = pd.to_numeric(
+        scanner["Opportunity Remaining %"], errors="coerce"
+    ).fillna(0)
 
     for column in ("Is Late Entry", "Is Confirmed", "Is Momentum", "Is Watchlist"):
         scanner[column] = scanner[column].map(

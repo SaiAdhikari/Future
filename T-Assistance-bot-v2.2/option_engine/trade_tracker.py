@@ -5,7 +5,11 @@ from uuid import uuid4
 
 import pandas as pd
 
-from option_engine.option_config import TRADE_JOURNAL_FILE, TRADE_STATE_FILE
+from option_engine.option_config import (
+    FRESH_ENTRY_MAX_PREMIUM_MOVE_PERCENT,
+    TRADE_JOURNAL_FILE,
+    TRADE_STATE_FILE,
+)
 from option_engine.signal_lifecycle import (
     append_signal_event,
     enrich_signal_lifecycle,
@@ -17,14 +21,20 @@ from scanner.signal_normalizer import apply_registry_to_frame, update_trade_cont
 
 
 OPEN_STATUSES = {
-    "OPEN",
-    "ENTRY TRIGGERED",
-    "RUNNING",
+    "WAITING FOR ENTRY",
+    "ACTIVE",
     "TARGET 1 HIT",
-    "SIGNAL FADED",
-    "NOT UPDATED",
 }
-CLOSED_STATUSES = {"SL HIT", "TARGET HIT", "TARGET 2 HIT"}
+CLOSED_STATUSES = {"SL HIT", "TARGET 2 HIT", "EXPIRED", "CLOSED"}
+ALLOWED_TRACKER_STATUSES = OPEN_STATUSES | CLOSED_STATUSES
+CLASSIFICATION_COLUMNS = (
+    "Fresh Entry Allowed",
+    "Entry Missed",
+    "Gap Up Old Trade",
+    "Strike Drifted",
+    "Current Setup Status",
+    "Reversal Warning",
+)
 
 TRADE_COLUMNS = (
     "Trade ID",
@@ -42,6 +52,9 @@ TRADE_COLUMNS = (
     "Signal Type",
     "Option Symbol",
     "CE/PE",
+    "Strike",
+    "Original ATM Strike",
+    "Current ATM Strike",
     "Confidence",
     "Entry",
     "SL",
@@ -51,6 +64,7 @@ TRADE_COLUMNS = (
     "Underlying SL",
     "Underlying Target",
     "Underlying Target 2",
+    "Current Underlying",
     "Current LTP",
     "Current P&L",
     "Current P&L %",
@@ -68,6 +82,7 @@ TRADE_COLUMNS = (
     "Why This Trade",
     "Reason",
     "Technical Diagnostics",
+    *CLASSIFICATION_COLUMNS,
     "Rearm Ready",
     "Notes",
 )
@@ -91,7 +106,45 @@ def _load_state():
     trades.loc[created_blank, "Signal Created Time"] = trades.loc[created_blank, "Created At"]
     updated_blank = trades["Last Updated Time"].fillna("").astype(str).eq("")
     trades.loc[updated_blank, "Last Updated Time"] = trades.loc[updated_blank, "Updated At"]
+    trades["Status"] = trades["Status"].map(_canonical_trade_status)
     return trades.loc[:, list(TRADE_COLUMNS)].astype(object)
+
+
+def load_trade_state():
+    """Return canonical tracked trade state for reporting/review."""
+
+    return _load_state().copy()
+
+
+def is_open_trade(stock, option_symbol):
+    trades = _load_state()
+    if trades.empty:
+        return False
+    return bool(
+        (
+            trades["Stock"].astype(str).str.upper().eq(str(stock).upper())
+            & trades["Option Symbol"].astype(str).str.upper().eq(str(option_symbol).upper())
+            & trades["Status"].astype(str).str.upper().isin(OPEN_STATUSES)
+        ).any()
+    )
+
+
+def open_trade_for(stock, action="", asset_type=""):
+    """Return the locked open trade for a symbol/direction, if one exists."""
+
+    trades = _load_state()
+    if trades.empty:
+        return None
+    mask = (
+        trades["Stock"].astype(str).str.upper().eq(str(stock).upper())
+        & trades["Status"].astype(str).str.upper().isin(OPEN_STATUSES)
+    )
+    if action:
+        mask &= trades["Stock Action"].astype(str).str.upper().eq(str(action).upper())
+    if asset_type:
+        mask &= trades["Asset Type"].astype(str).str.upper().eq(str(asset_type).upper())
+    matches = trades[mask]
+    return matches.iloc[-1].to_dict() if not matches.empty else None
 
 
 def _save_state(trades):
@@ -129,6 +182,14 @@ def _trade_key(row):
     )
 
 
+def _position_key(row):
+    return (
+        str(row.get("Asset Type", "")).upper(),
+        str(row.get("Stock", "")).upper(),
+        str(row.get("Stock Action", "")).upper(),
+    )
+
+
 def _is_open(status):
     return str(status).upper() in OPEN_STATUSES
 
@@ -142,9 +203,127 @@ def _float(value):
 
 
 def _bool(value):
+    if value is None or pd.isna(value):
+        return False
     if isinstance(value, str):
         return value.strip().upper() in ("TRUE", "1", "YES")
     return bool(value)
+
+
+def _text(value):
+    return "" if value is None or pd.isna(value) else str(value)
+
+
+def _date(value):
+    parsed = pd.to_datetime(value, errors="coerce")
+    return None if pd.isna(parsed) else parsed.date()
+
+
+def _premium_move_percent(entry, current):
+    entry_value = _float(entry)
+    current_value = _float(current)
+    if entry_value is None or current_value is None or entry_value <= 0:
+        return 0.0
+    return ((current_value - entry_value) / entry_value) * 100
+
+
+def _current_direction(row):
+    trend = str(row.get("Stock Trend", row.get("Trend", ""))).upper()
+    if "BULLISH" in trend:
+        return "BUY"
+    if "BEARISH" in trend:
+        return "SELL"
+    return ""
+
+
+def _classification(row, trade, timestamp, status=None):
+    """Classify tradability without changing the underlying trade decision."""
+
+    trade = trade or {}
+    status_value = _text(status)
+    if not status_value:
+        status_value = _text(trade.get("Status")) or _text(
+            row.get("Trade Status", "CLOSED")
+        )
+    trade_status = _canonical_trade_status(status_value)
+    existing_open = bool(trade) and _is_open(trade_status)
+    stage = _text(row.get("Signal Type")) or _text(row.get("Signal Stage"))
+    stage = stage.upper()
+    action = _text(trade.get("Stock Action")) or _text(
+        row.get("Stock Action", row.get("Action", ""))
+    )
+    action = action.upper()
+    current_direction = _current_direction(row)
+    reversal = bool(
+        existing_open
+        and action in ("BUY", "SELL")
+        and current_direction in ("BUY", "SELL")
+        and current_direction != action
+    )
+
+    if existing_open:
+        option_move = _premium_move_percent(trade.get("Entry"), row.get("LTP"))
+        signal_created = trade.get("Signal Created Time", trade.get("Created At", ""))
+    else:
+        option_move = _float(row.get("Option Move From Signal %")) or 0.0
+        signal_created = row.get("Signal Created Time", "")
+    timing_score = _float(row.get("Timing Score"))
+    late = (
+        stage == "LATE ENTRY"
+        or _bool(row.get("Late Option Entry"))
+        or (timing_score is not None and timing_score < 40)
+    )
+    entry_missed = bool(
+        late or option_move > FRESH_ENTRY_MAX_PREMIUM_MOVE_PERCENT
+    )
+    current_date = _date(timestamp)
+    signal_date = _date(signal_created)
+    gap_up_old = bool(
+        signal_date and current_date and signal_date < current_date
+        and option_move > FRESH_ENTRY_MAX_PREMIUM_MOVE_PERCENT
+    )
+
+    original_atm = _float(trade.get("Original ATM Strike"))
+    current_atm = _float(row.get("Current ATM Strike"))
+    strike_drifted = bool(
+        existing_open
+        and original_atm is not None
+        and current_atm is not None
+        and original_atm != current_atm
+    )
+    active = _bool(row.get("Active"))
+    confirmed = stage.startswith("CONFIRMED")
+    fresh_allowed = bool(
+        active and confirmed and not existing_open and not entry_missed and not reversal
+    )
+
+    if trade_status in CLOSED_STATUSES:
+        setup_status = "CLOSED"
+    elif reversal:
+        setup_status = "EXIT / INVALIDATED"
+    elif existing_open:
+        setup_status = "ACTIVE OLD TRADE"
+    elif entry_missed:
+        setup_status = "MISSED / LATE ENTRY"
+    elif fresh_allowed:
+        setup_status = "FRESH TRADABLE"
+    elif "MOMENTUM" in stage:
+        setup_status = "MOMENTUM SETUP"
+    elif stage.startswith("PREPARE") or stage == "WATCH":
+        setup_status = "PREPARE / WATCH"
+    elif stage == "AVOID":
+        setup_status = "AVOID"
+    else:
+        setup_status = "NOT TRADABLE"
+
+    return {
+        "Fresh Entry Allowed": fresh_allowed,
+        "Entry Missed": entry_missed,
+        "Gap Up Old Trade": gap_up_old,
+        "Strike Drifted": strike_drifted,
+        "Current Setup Status": setup_status,
+        "Reversal Warning": reversal,
+    }
 
 
 def _profit(entry, ltp):
@@ -187,14 +366,14 @@ def _status_for(trade, row):
     if option_sl_hit or underlying_sl_hit:
         return "SL HIT"
     if option_t2_hit or underlying_t2_hit:
-        return "TARGET HIT"
+        return "TARGET 2 HIT"
     if option_t1_hit or underlying_t1_hit:
         return "TARGET 1 HIT"
     if ltp is None:
-        return "NOT UPDATED"
+        return _canonical_trade_status(trade.get("Status", "ACTIVE"))
     if str(trade.get("Status", "")).upper() == "TARGET 1 HIT":
         return "TARGET 1 HIT"
-    return "RUNNING"
+    return "ACTIVE"
 
 
 def _technical_diagnostics(row):
@@ -221,7 +400,7 @@ def _new_trade(row, timestamp):
         "Created At": timestamp,
         "Last Updated Time": timestamp,
         "Updated At": timestamp,
-        "Status": "ENTRY TRIGGERED",
+        "Status": "ACTIVE",
         "Asset Type": row.get("Asset Type", ""),
         "Stock": row.get("Stock", ""),
         "Sector": row.get("Sector", ""),
@@ -230,6 +409,9 @@ def _new_trade(row, timestamp):
         "Signal Type": row.get("Signal Type", ""),
         "Option Symbol": row.get("Option Symbol", ""),
         "CE/PE": row.get("CE/PE", ""),
+        "Strike": row.get("Strike", ""),
+        "Original ATM Strike": row.get("Current ATM Strike", ""),
+        "Current ATM Strike": row.get("Current ATM Strike", ""),
         "Confidence": row.get("Confidence", ""),
         "Entry": entry,
         "SL": row.get("Option SL", row.get("SL", "")),
@@ -239,6 +421,7 @@ def _new_trade(row, timestamp):
         "Underlying SL": row.get("Underlying Stop Loss", ""),
         "Underlying Target": row.get("Underlying Target", ""),
         "Underlying Target 2": row.get("Underlying Target 2", ""),
+        "Current Underlying": row.get("Spot Price", ""),
         "Current LTP": current_ltp,
         "Current P&L": pnl,
         "Current P&L %": pnl_percent,
@@ -256,6 +439,7 @@ def _new_trade(row, timestamp):
         "Why This Trade": row.get("Why This Trade", ""),
         "Reason": row.get("Reason", ""),
         "Technical Diagnostics": _technical_diagnostics(row),
+        **{column: row.get(column, "") for column in CLASSIFICATION_COLUMNS},
         "Rearm Ready": False,
         "Notes": "Original plan locked when confirmed",
     }
@@ -267,6 +451,10 @@ def _is_momentum(row):
 
 def _apply_locked_plan(frame, index, trade):
     mappings = {
+        "Option Symbol": "Option Symbol",
+        "CE/PE": "CE/PE",
+        "Strike": "Strike",
+        "Current ATM Strike": "Current ATM Strike",
         "Entry": "Entry",
         "SL": "SL",
         "Target": "Target",
@@ -283,6 +471,8 @@ def _apply_locked_plan(frame, index, trade):
         "Last Updated Time": "Last Updated Time",
         "Current P&L": "Current P&L",
         "Current P&L %": "Current P&L %",
+        "Current Underlying": "Current Underlying",
+        **{column: column for column in CLASSIFICATION_COLUMNS},
     }
     for output_column, state_column in mappings.items():
         if output_column in frame.columns:
@@ -336,14 +526,12 @@ def _canonical_trade_status(status):
         return "ACTIVE"
     if value == "TARGET HIT":
         return "TARGET 2 HIT"
-    return value
+    return value if value in ALLOWED_TRACKER_STATUSES else "CLOSED"
 
 
 def _publish_trade_lifecycle(record, close_stage=False, timestamp=None):
     """Publish tracker status without changing the locked trade plan."""
 
-    if str(record.get("Asset Type", "")).upper() != "STOCK":
-        return
     update_trade_contract(
         record.get("Stock", ""),
         record.get("Stock Action", ""),
@@ -365,13 +553,31 @@ def update_trade_state(results):
     timestamp = _now()
     results = enrich_signal_lifecycle(results, timestamp)
     trades = _load_state()
+    open_by_position = {
+        _position_key(trade): trade.to_dict()
+        for _, trade in trades.iterrows()
+        if _is_open(trade.get("Status"))
+    }
+    for column in CLASSIFICATION_COLUMNS:
+        if column not in results.columns:
+            results[column] = ""
+        elif results[column].dtype != object:
+            results[column] = results[column].astype(object)
+    for index, row in results.iterrows():
+        classification = _classification(
+            row,
+            open_by_position.get(_position_key(row)),
+            timestamp,
+        )
+        for column, value in classification.items():
+            results.at[index, column] = value
     current_rows = {
         _trade_key(row): row
         for _, row in results.iterrows()
         if str(row.get("Option Symbol", "")).strip()
     } if not results.empty else {}
-    current_confirmed_active_keys = {
-        _trade_key(row)
+    current_confirmed_active_positions = {
+        _position_key(row)
         for _, row in results.iterrows()
         if str(row.get("Option Symbol", "")).strip()
         and _bool(row.get("Active"))
@@ -382,12 +588,14 @@ def update_trade_state(results):
     trade_ids = {}
     lifecycle_statuses = {}
     closed_this_run = set()
+    closed_positions_this_run = set()
     locked_trades = {}
     updated_records = []
 
     for _, trade in trades.iterrows():
         record = trade.to_dict()
         key = _trade_key(record)
+        position_key = _position_key(record)
         previous_status = str(record.get("Status", "")).upper()
 
         if _is_open(previous_status):
@@ -397,19 +605,26 @@ def update_trade_state(results):
             row = current_rows[key]
             status = _status_for(record, row)
             pnl, pnl_percent = _profit(record.get("Entry"), row.get("LTP"))
+            if _float(record.get("Original ATM Strike")) is None:
+                record["Original ATM Strike"] = row.get("Current ATM Strike", "")
+            classification = _classification(row, record, timestamp, status=status)
             record.update(
                 {
                     "Last Updated Time": timestamp,
                     "Updated At": timestamp,
                     "Status": status,
+                    "Current Underlying": row.get("Spot Price", ""),
                     "Current LTP": row.get("LTP", ""),
+                    "Current ATM Strike": row.get("Current ATM Strike", ""),
                     "Current P&L": pnl,
                     "Current P&L %": pnl_percent,
+                    **classification,
                 }
             )
             if status != previous_status:
                 if status in CLOSED_STATUSES:
                     closed_this_run.add(key)
+                    closed_positions_this_run.add(position_key)
                     mark_signal_closed(
                         record.get("Signal Cycle ID", ""),
                         row,
@@ -431,18 +646,27 @@ def update_trade_state(results):
             _append_journal(record)
 
         elif str(record.get("Status", "")).upper() in CLOSED_STATUSES:
+            record["Fresh Entry Allowed"] = False
+            record["Current Setup Status"] = "CLOSED"
             if (
                 not _bool(record.get("Rearm Ready"))
-                and key not in current_confirmed_active_keys
+                and position_key not in current_confirmed_active_positions
             ):
                 record["Rearm Ready"] = True
 
         elif _is_open(previous_status):
+            prior_setup = str(record.get("Current Setup Status", "")).upper()
             record.update(
                 {
                     "Last Updated Time": timestamp,
                     "Updated At": timestamp,
-                    "Status": "NOT UPDATED",
+                    "Status": previous_status,
+                    "Fresh Entry Allowed": False,
+                    "Current Setup Status": (
+                        "EXIT / INVALIDATED"
+                        if prior_setup == "EXIT / INVALIDATED"
+                        else "ACTIVE OLD TRADE"
+                    ),
                 }
             )
 
@@ -457,24 +681,31 @@ def update_trade_state(results):
     if not results.empty:
         bucket = results["Signal Bucket"].astype(str).str.upper()
         active = results["Active"].map(_bool)
+        fresh = results["Fresh Entry Allowed"].map(_bool)
         confirmed_stage = results["Signal Type"].astype(str).str.upper().str.startswith("CONFIRMED")
-        confirmed_mask = active & ~bucket.str.startswith("MOMENTUM") & confirmed_stage
+        confirmed_mask = active & fresh & ~bucket.str.startswith("MOMENTUM") & confirmed_stage
         for _, row in results[confirmed_mask].iterrows():
             key = _trade_key(row)
-            if key in closed_this_run:
+            position_key = _position_key(row)
+            if key in closed_this_run or position_key in closed_positions_this_run:
                 continue
-            unrearmed_close = (
-                not trades.empty
-                and (
+            closed_position = pd.Series(False, index=trades.index)
+            if not trades.empty:
+                closed_position = (
                     (trades["Asset Type"].astype(str).str.upper() == key[0])
                     & (trades["Stock"].astype(str).str.upper() == key[1])
                     & (trades["Stock Action"].astype(str).str.upper() == key[2])
-                    & (trades["Option Symbol"].astype(str).str.upper() == key[3])
                     & trades["Status"].astype(str).str.upper().isin(CLOSED_STATUSES)
-                    & ~trades["Rearm Ready"].map(_bool)
-                ).any()
-            )
-            if unrearmed_close:
+                )
+            cycle_id = str(row.get("Signal Cycle ID", "")).strip()
+            created_time = str(row.get("Signal Created Time", "")).strip()
+            if cycle_id:
+                same_signal = trades["Signal Cycle ID"].astype(str).eq(cycle_id)
+            elif created_time:
+                same_signal = trades["Signal Created Time"].astype(str).eq(created_time)
+            else:
+                same_signal = ~trades["Rearm Ready"].map(_bool)
+            if bool((closed_position & same_signal).any()):
                 continue
             has_open = (
                 not trades.empty
@@ -482,7 +713,6 @@ def update_trade_state(results):
                     (trades["Asset Type"].astype(str).str.upper() == key[0])
                     & (trades["Stock"].astype(str).str.upper() == key[1])
                     & (trades["Stock Action"].astype(str).str.upper() == key[2])
-                    & (trades["Option Symbol"].astype(str).str.upper() == key[3])
                     & trades["Status"].astype(str).str.upper().isin(OPEN_STATUSES)
                 ).any()
             )
@@ -498,7 +728,7 @@ def update_trade_state(results):
                 append_signal_event(
                     trade.get("Signal Cycle ID", ""),
                     row,
-                    "Entry Triggered",
+                    "Active",
                     timestamp,
                 )
                 _publish_trade_lifecycle(trade, timestamp=timestamp)
@@ -509,18 +739,31 @@ def update_trade_state(results):
     _save_state(trades)
 
     enriched = apply_registry_to_frame(results.copy())
-    for column in ("Trade ID", "Lifecycle Status", "Current P&L", "Current P&L %"):
+    for column in (
+        "Trade ID", "Lifecycle Status", "Current P&L", "Current P&L %",
+        *CLASSIFICATION_COLUMNS,
+    ):
         if column not in enriched.columns:
             enriched[column] = ""
     for index, row in enriched.iterrows():
         key = _trade_key(row)
-        enriched.at[index, "Trade ID"] = trade_ids.get(key, "")
-        enriched.at[index, "Lifecycle Status"] = lifecycle_statuses.get(key, "")
-        if key in locked_trades:
-            _apply_locked_plan(enriched, index, locked_trades[key])
-            canonical_status = _canonical_trade_status(locked_trades[key].get("Status", ""))
+        position_key = _position_key(row)
+        locked_key = key
+        if locked_key not in locked_trades:
+            locked_key = next(
+                (
+                    candidate_key for candidate_key in locked_trades
+                    if candidate_key[:3] == position_key
+                ),
+                key,
+            )
+        enriched.at[index, "Trade ID"] = trade_ids.get(locked_key, "")
+        enriched.at[index, "Lifecycle Status"] = lifecycle_statuses.get(locked_key, "")
+        if locked_key in locked_trades:
+            _apply_locked_plan(enriched, index, locked_trades[locked_key])
+            canonical_status = _canonical_trade_status(locked_trades[locked_key].get("Status", ""))
             enriched.at[index, "Trade Status"] = canonical_status
-            if str(locked_trades[key].get("Status", "")).upper() in CLOSED_STATUSES:
+            if str(locked_trades[locked_key].get("Status", "")).upper() in CLOSED_STATUSES:
                 enriched.at[index, "Signal Stage"] = "CLOSED"
                 enriched.at[index, "Signal Type"] = "Closed"
         enriched.at[index, "Signal Timeline"] = timeline_for(

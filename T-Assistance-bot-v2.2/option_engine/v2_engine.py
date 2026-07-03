@@ -5,23 +5,31 @@ import logging
 
 import pandas as pd
 
+from entry_optimizer.premium_optimizer import PREMIUM_FIELDS, optimize_premium_entry
 from option_engine.intraday_rules import (
     build_intraday_underlying_plan,
 )
 from option_engine.oi_analysis import calculate_pcr
 from option_engine.oi_confluence import analyze_confluence
-from option_engine.option_config import MIN_ACTIVE_SCORE
+from option_engine.option_config import (
+    MAX_BID_ASK_SPREAD_PERCENT,
+    MIN_ACTIVE_SCORE,
+    MIN_OPTION_VOLUME,
+)
+from option_engine.option_timing import calibrate_option_timing
 from option_engine.option_signal import (
     calculate_index_signal_score,
 )
 from option_engine.providers import NullGreeksProvider
 from option_engine.trade_thesis import build_trade_thesis, build_trade_trigger
+from option_engine.trade_tracker import open_trade_for
 from option_engine.v2_risk import build_entry_plan
 from option_engine.v2_scoring import (
     confidence_stars,
     score_contract,
     trade_quality,
 )
+from scanner.signal_normalizer import normalize_index_signal
 
 
 logger = logging.getLogger(__name__)
@@ -61,6 +69,7 @@ V2_REQUIRED_INDEX_COLUMNS = (
 V2_OUTPUT_COLUMNS = (
     "Asset Type", "Stock", "Sector", "Spot Price", "Stock Action",
     "Signal Stage", "Action", "Trade Status", "Option Bias", "Timing Score",
+    "Opportunity Remaining %",
     "Signal Created Time", "Last Updated Time", "Signal Age",
     "Is Late Entry", "Is Confirmed", "Is Momentum", "Is Watchlist",
     "Original Stock Action", "Signal Bucket", "Momentum Reason",
@@ -68,7 +77,7 @@ V2_OUTPUT_COLUMNS = (
     "Underlying Target 2", "Underlying Stop Loss", "Underlying Risk Reward",
     "Underlying Plan Note",
     "Option Symbol", "Strike", "Expiry", "CE/PE", "Moneyness", "Lot Size",
-    "LTP", "Bid", "Ask", "Volume", "Average Volume", "Volume Ratio", "OI",
+    "Current Underlying", "LTP", "Bid", "Ask", "Volume", "Average Volume", "Volume Ratio", "OI",
     "Previous OI", "OI Change", "OI Change %", "OI Analysis", "Option Open",
     "Option High", "Option Low", "Option Close", "Premium Momentum", "PCR",
     "PCR Bias", "PCR Scope", "Call OI", "Put OI", "OI Ratio Signal",
@@ -79,7 +88,11 @@ V2_OUTPUT_COLUMNS = (
     "Target", "Target 2", "Risk Reward", "Option Entry", "Option SL",
     "Option Target 1", "Option Target 2", "Option Risk Reward",
     "Selection Reason", "Why This Trade", "Trade Cautions",
-    "Trade Trigger", "Reason", "Active",
+    "Trade Trigger", "Reason", "Option Move From Signal %",
+    "Late Option Entry", "Option Eligibility Note", "Current ATM Strike",
+    "Fresh Entry Allowed", "Entry Missed", "Gap Up Old Trade",
+    "Strike Drifted", "Current Setup Status", "Reversal Warning", "Active",
+    *PREMIUM_FIELDS,
 )
 
 
@@ -156,6 +169,18 @@ class OptionEngineV2:
             change = row.get("Change", 0)
             score = calculate_index_signal_score(trend, change)
             setup = "BREAKOUT" if action == "BUY" else "BREAKDOWN"
+            reason = f"Index trend {trend}; day change {float(change):+.2f}%"
+            lifecycle = normalize_index_signal(
+                index_name,
+                trend,
+                action,
+                row["Close"],
+                score,
+                cls._index_confidence(trend),
+                reason,
+                timestamp,
+            )
+            effective_action = lifecycle["action"]
             records.append(
                 {
                     "Asset Type": "INDEX",
@@ -163,20 +188,21 @@ class OptionEngineV2:
                     "Sector": "INDEX",
                     "Trend": trend,
                     "Status": "🟢 READY",
-                    "Action": action,
-                    "Original Stock Action": action,
+                    "Action": effective_action,
+                    "Original Stock Action": effective_action,
                     "Signal Bucket": "CONFIRMED",
-                    "Signal Stage": f"CONFIRMED {action}",
-                    "Trade Status": "WAITING FOR ENTRY",
-                    "Option Bias": "BUY CALL" if action == "BUY" else "BUY PUT",
-                    "Timing Score": 100,
-                    "Signal Created Time": timestamp,
-                    "Last Updated Time": timestamp,
-                    "Signal Age": "0m",
-                    "Is Late Entry": False,
-                    "Is Confirmed": True,
-                    "Is Momentum": False,
-                    "Is Watchlist": True,
+                    "Signal Stage": lifecycle["signal_stage"],
+                    "Trade Status": lifecycle["trade_status"],
+                    "Option Bias": lifecycle["option_bias"],
+                    "Timing Score": lifecycle["timing_score"],
+                    "Opportunity Remaining %": lifecycle["opportunity_remaining_pct"],
+                    "Signal Created Time": lifecycle["signal_created_time"],
+                    "Last Updated Time": lifecycle["last_updated_time"],
+                    "Signal Age": lifecycle["signal_age"],
+                    "Is Late Entry": lifecycle["is_late_entry"],
+                    "Is Confirmed": lifecycle["is_confirmed"],
+                    "Is Momentum": lifecycle["is_momentum"],
+                    "Is Watchlist": lifecycle["is_watchlist"],
                     "Momentum Reason": "",
                     "Close": row["Close"],
                     "Day High": row["Day High"],
@@ -190,7 +216,7 @@ class OptionEngineV2:
                     "Setup": setup,
                     "Opportunity Score": score,
                     "Confidence": cls._index_confidence(trend),
-                    "Reason": f"Index trend {trend}; day change {float(change):+.2f}%",
+                    "Reason": reason,
                 }
             )
 
@@ -283,18 +309,42 @@ class OptionEngineV2:
                     snapshot,
                     analysis,
                     confluence,
+                    candles,
                 )
             )
 
         if not ranked:
             raise ValueError(f"No {desired_type} contracts returned")
 
-        _, _, _, best, analysis, confluence = max(
-            ranked,
-            key=lambda item: item[:3],
-        )
+        tracked_trade = open_trade_for(stock, action, asset_type)
+        if tracked_trade:
+            locked_symbol = str(tracked_trade.get("Option Symbol", "")).upper()
+            locked_candidates = [
+                item for item in ranked
+                if item[3].contract.tradingsymbol.upper() == locked_symbol
+            ]
+            if not locked_candidates:
+                raise ValueError(
+                    f"Tracked option contract {locked_symbol} is unavailable; "
+                    "original trade remains locked"
+                )
+            _, _, _, best, analysis, confluence, best_candles = locked_candidates[0]
+        else:
+            _, _, _, best, analysis, confluence, best_candles = max(
+                ranked,
+                key=lambda item: item[:3],
+            )
         underlying_plan = self._underlying_plan(row)
         plan = build_entry_plan(best)
+        premium_entry = optimize_premium_entry(
+            stock=stock,
+            option_symbol=best.contract.tradingsymbol,
+            current_premium=best.ltp,
+            candles=best_candles,
+            signal_time=row.get("Signal Created Time", ""),
+            stop_loss=plan["stop_loss"],
+            target=plan["target_1"],
+        )
         greeks = self.greeks_provider.calculate(best, spot)
         score = analysis["score"]
         quality = trade_quality(score)
@@ -302,7 +352,45 @@ class OptionEngineV2:
             "CONFIRMED DIRECTIONAL BREAKOUT",
             "BREAKOUT - OI NOT FULLY CONFIRMED",
         )
-        is_active = score >= MIN_ACTIVE_SCORE and actionable_confluence
+        spread_percent = (
+            ((best.ask - best.bid) / best.ltp) * 100
+            if best.ltp > 0 and best.ask > 0 and best.bid > 0 else 100.0
+        )
+        eligibility_notes = []
+        if best.bid <= 0 or best.ask <= 0:
+            eligibility_notes.append("AVOID: zero bid or ask")
+        if spread_percent > MAX_BID_ASK_SPREAD_PERCENT:
+            eligibility_notes.append(
+                f"AVOID: spread {spread_percent:.1f}% exceeds {MAX_BID_ASK_SPREAD_PERCENT:g}%"
+            )
+        if best.volume < MIN_OPTION_VOLUME:
+            eligibility_notes.append(
+                f"AVOID: volume {best.volume:g} below {MIN_OPTION_VOLUME:g}"
+            )
+        late_option, option_move, timing_note = calibrate_option_timing(
+            stock,
+            best.contract.tradingsymbol,
+            row.get("Signal Created Time", ""),
+            best.ltp,
+            max(best.premium_change_percent, 0),
+        )
+        already_tracked = tracked_trade is not None
+        if late_option and not already_tracked:
+            eligibility_notes.append(timing_note)
+        elif already_tracked:
+            late_option = False
+            timing_note = "Existing tracked trade; original plan remains active"
+        late_underlying = (
+            str(row.get("Signal Stage", "")).upper() == "LATE ENTRY"
+            or float(row.get("Timing Score", 100) or 0) < 40
+        )
+        if late_underlying:
+            eligibility_notes.append("AVOID FRESH ENTRY: underlying signal is late")
+        is_active = (
+            score >= MIN_ACTIVE_SCORE
+            and actionable_confluence
+            and not eligibility_notes
+        )
         why_this_trade, trade_cautions = build_trade_thesis(
             row,
             best,
@@ -310,6 +398,10 @@ class OptionEngineV2:
             confluence,
         )
         trade_trigger = build_trade_trigger(confluence, plan["entry"])
+        if eligibility_notes:
+            trade_cautions = "; ".join(
+                part for part in (trade_cautions, *eligibility_notes) if part
+            )
         selection_reason = (
             f"Best {desired_type} from nearest-expiry ATM±1 chain by score, "
             f"then volume, then OI; selected {analysis['moneyness']} strike "
@@ -338,6 +430,7 @@ class OptionEngineV2:
             "Trade Status": row.get("Trade Status", "NOT ACTIVE"),
             "Option Bias": row.get("Option Bias", ""),
             "Timing Score": row.get("Timing Score", 0),
+            "Opportunity Remaining %": row.get("Opportunity Remaining %", 0),
             "Signal Created Time": row.get("Signal Created Time", ""),
             "Last Updated Time": row.get("Last Updated Time", ""),
             "Signal Age": row.get("Signal Age", ""),
@@ -361,6 +454,7 @@ class OptionEngineV2:
             "CE/PE": best.contract.option_type,
             "Moneyness": analysis["moneyness"],
             "Lot Size": best.contract.lot_size,
+            "Current Underlying": round(spot, 2),
             "LTP": best.ltp,
             "Bid": best.bid,
             "Ask": best.ask,
@@ -413,7 +507,18 @@ class OptionEngineV2:
             "Trade Cautions": trade_cautions,
             "Trade Trigger": trade_trigger,
             "Reason": "; ".join(part for part in reason_parts if part),
+            "Option Move From Signal %": option_move,
+            "Late Option Entry": late_option,
+            "Option Eligibility Note": "; ".join(eligibility_notes) or timing_note,
+            "Current ATM Strike": atm_strike,
+            "Fresh Entry Allowed": False,
+            "Entry Missed": False,
+            "Gap Up Old Trade": False,
+            "Strike Drifted": False,
+            "Current Setup Status": "PENDING CLASSIFICATION",
+            "Reversal Warning": False,
             "Active": is_active,
+            **premium_entry,
         }
 
     def run(self, scanner, indexes=None):

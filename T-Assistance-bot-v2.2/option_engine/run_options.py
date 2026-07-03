@@ -20,6 +20,16 @@ from option_engine.option_signal import (  # noqa: E402
     build_option_signals,
 )
 from core.report_sync import synchronize_normalized_reports  # noqa: E402
+from reports.v23_report_manager import generate_v23_reports  # noqa: E402
+
+
+def _combine(*frames):
+    available = [frame for frame in frames if frame is not None and not frame.empty]
+    if not available:
+        return frames[0].iloc[0:0].copy()
+    if len(available) == 1:
+        return available[0].reset_index(drop=True)
+    return pd.concat(available, ignore_index=True)
 
 
 def main():
@@ -33,14 +43,12 @@ def main():
         index_signals, index_active, index_watchlist = build_index_option_signals(
             indexes
         )
-        signals = pd.concat([index_signals, stock_signals], ignore_index=True)
-        active = pd.concat([index_active, stock_active], ignore_index=True)
-        watchlist = pd.concat(
-            [index_watchlist, stock_watchlist],
-            ignore_index=True,
-        )
+        signals = _combine(index_signals, stock_signals)
+        active = _combine(index_active, stock_active)
+        watchlist = _combine(index_watchlist, stock_watchlist)
         write_option_reports(signals, active, watchlist)
         synchronize_normalized_reports()
+        generate_v23_reports()
     except OptionEngineInputError as error:
         print(f"Option Engine Error: {error}")
         return 1

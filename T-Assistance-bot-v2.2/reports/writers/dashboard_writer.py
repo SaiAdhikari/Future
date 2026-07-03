@@ -21,6 +21,8 @@ OUTPUT_FILE = Path("output/live/dashboard.txt")
 
 HEADERS = (
     "Stock", "Sector", "Stage", "Action", "Trade", "Bias", "Score", "Grade", "Conf",
+    "Underlying Style", "Underlying Zone", "Stock Price", "Distance %",
+    "Underlying Quality", "Underlying Status", "RR Now", "RR Pullback",
 )
 
 STAGE_LABELS = {
@@ -54,6 +56,14 @@ def _dashboard_row(stock):
         stock["opportunity_score"],
         stock["grade"],
         stock["confidence"],
+        stock.get("entry_style", "-"),
+        stock.get("ideal_entry_zone", "-"),
+        stock.get("current_price", stock.get("close", "-")),
+        stock.get("entry_distance_pct", "-"),
+        stock.get("entry_quality", "-"),
+        stock.get("entry_status", "-"),
+        stock.get("rr_now", "-"),
+        stock.get("rr_after_pullback", "-"),
     )
 
 
@@ -88,6 +98,9 @@ def write_dashboard(results, market_results=None):
 
         bias = calculate_market_bias(market_results or {})
         file.write(f"Market Bias: {bias}\n\n")
+        file.write(
+            "Entry columns below are UNDERLYING stock-price references, not option-premium entry advice.\n\n"
+        )
 
         confirmed = [s for s in results if s["is_confirmed"]]
         momentum = [s for s in results if s["is_momentum"]]

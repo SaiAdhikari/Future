@@ -48,6 +48,7 @@ NORMALIZED_FIELDS = (
     "setup_type",
     "opportunity_score",
     "timing_score",
+    "opportunity_remaining_pct",
     "confidence",
     "reason",
     "signal_created_time",
@@ -65,7 +66,18 @@ REGISTRY_COLUMNS = NORMALIZED_FIELDS + (
     "is_tracked",
 )
 
-LATE_ENTRY_STOCK_MOVE_PERCENT = 0.75
+# Lifecycle-only thresholds. These do not alter scanner rank, trend, status,
+# action, opportunity score, or any market-data calculation.
+LATE_ENTRY_THRESHOLDS = {
+    "LARGE_CAP": 1.20,
+    "HIGH_BETA": 1.80,
+    "NIFTY": 0.45,
+    "BANKNIFTY": 0.75,
+}
+HIGH_BETA_STOCKS = {
+    "BAJFINANCE", "ADANIENT", "ADANIPORTS", "TATAMOTORS", "INDUSINDBK",
+    "CDSL", "M&M",
+}
 
 
 def _now(timestamp=None):
@@ -202,17 +214,29 @@ def _desired_classification(stock):
     return "WATCH", "WATCH", "WATCH", direction
 
 
-def _timing_score(stock, direction):
-    if direction == "BUY":
-        distance = _number(stock.get("distance_high"), 100)
-    elif direction == "SELL":
-        distance = _number(stock.get("distance_low"), 100)
-    else:
-        return 0
-    return round(max(0, min(100 - (distance * 100), 100)))
+def late_entry_threshold(symbol, asset_type="STOCK"):
+    symbol = str(symbol).strip().upper()
+    if str(asset_type).upper() == "INDEX" or symbol in ("NIFTY", "BANKNIFTY"):
+        return LATE_ENTRY_THRESHOLDS.get(symbol, LATE_ENTRY_THRESHOLDS["LARGE_CAP"])
+    category = "HIGH_BETA" if symbol in HIGH_BETA_STOCKS else "LARGE_CAP"
+    return LATE_ENTRY_THRESHOLDS[category]
 
 
-def _late_entry(stage, direction, current_price, existing):
+def _timing_metrics(symbol, direction, current_price, origin_price, asset_type="STOCK"):
+    origin = _number(origin_price)
+    current = _number(current_price)
+    if not direction or origin <= 0 or current <= 0:
+        return 100, 100.0, 0.0
+    favorable = current - origin if direction == "BUY" else origin - current
+    move_percent = (favorable / origin) * 100
+    threshold = late_entry_threshold(symbol, asset_type)
+    progress = max(move_percent, 0) / threshold if threshold > 0 else 0
+    timing_score = round(max(0, min(100 - (progress * 60), 100)))
+    remaining = round(max(0, min((1 - progress) * 100, 100)), 2)
+    return timing_score, remaining, round(move_percent, 2)
+
+
+def _late_entry(symbol, stage, direction, current_price, existing, asset_type="STOCK"):
     if not stage.startswith("CONFIRMED") or existing is None:
         return False
     previous_stage = str(existing.get("signal_stage", "")).upper()
@@ -226,7 +250,7 @@ def _late_entry(stage, direction, current_price, existing):
     if origin <= 0:
         return False
     favorable = current_price - origin if direction == "BUY" else origin - current_price
-    return ((favorable / origin) * 100) > LATE_ENTRY_STOCK_MOVE_PERCENT
+    return ((favorable / origin) * 100) > late_entry_threshold(symbol, asset_type)
 
 
 def _trade_status_for(stage, previous_status=""):
@@ -313,7 +337,7 @@ def normalize_results(results, timestamp=None):
             action = str(existing.get("action", action)).upper()
             option_bias = str(existing.get("option_bias", option_bias))
             direction = existing_direction
-        elif _late_entry(stage, direction, current_price, existing):
+        elif _late_entry(symbol, stage, direction, current_price, existing):
             stage, action, option_bias = "LATE ENTRY", "WATCH", "AVOID LATE ENTRY"
 
         same_cycle = bool(
@@ -325,6 +349,9 @@ def normalize_results(results, timestamp=None):
             same_cycle = True
         created_time = existing.get("signal_created_time") if same_cycle else updated_time
         origin_price = existing.get("origin_price") if same_cycle else current_price
+        timing_score, remaining, _ = _timing_metrics(
+            symbol, direction, current_price, origin_price
+        )
         previous_status = existing.get("trade_status", "") if same_cycle else ""
         trade_status = _trade_status_for(stage, previous_status)
 
@@ -338,7 +365,8 @@ def normalize_results(results, timestamp=None):
             "option_bias": option_bias,
             "setup_type": stock.get("setup_type", ""),
             "opportunity_score": stock.get("opportunity_score", 0),
-            "timing_score": _timing_score(stock, direction),
+            "timing_score": timing_score,
+            "opportunity_remaining_pct": remaining,
             "confidence": stock.get("confidence", ""),
             "reason": stock.get("reason", ""),
             "signal_created_time": created_time,
@@ -370,6 +398,93 @@ def normalized_for_symbol(symbol):
     registry = _load_registry()
     matches = registry[registry["symbol"].astype(str).str.upper() == str(symbol).upper()]
     return matches.iloc[-1].to_dict() if not matches.empty else None
+
+
+def normalize_index_signal(symbol, trend, action, close, score, confidence, reason, timestamp=None):
+    """Persist index lifecycle/timing without touching index market calculations."""
+
+    current = _now(timestamp)
+    updated_time = _time_text(current)
+    symbol = str(symbol).strip().upper()
+    action = str(action).strip().upper()
+    direction = action if action in ("BUY", "SELL") else ""
+    scanner_direction = direction
+    registry = _load_registry()
+    matches = registry["symbol"].astype(str).str.upper().eq(symbol)
+    existing = registry[matches].iloc[-1].to_dict() if matches.any() else None
+    existing_stage = str(existing.get("signal_stage", "")).upper() if existing else ""
+    existing_status = str(existing.get("trade_status", "")).upper() if existing else ""
+    existing_direction = str(existing.get("direction", "")).upper() if existing else ""
+    tracked_open = bool(
+        existing
+        and _bool(existing.get("is_tracked"))
+        and existing_status in ("ACTIVE", "TARGET 1 HIT")
+    )
+    closed_same_signal = bool(
+        existing and existing_stage == "CLOSED" and existing_direction == scanner_direction
+    )
+    same_cycle = bool(
+        existing
+        and existing_direction == scanner_direction
+        and existing_stage not in ("EXPIRED", "CLOSED", "AVOID")
+    ) or tracked_open or closed_same_signal
+    if tracked_open:
+        direction = existing_direction
+        action = str(existing.get("action", direction)).upper()
+    created_time = existing.get("signal_created_time") if same_cycle else updated_time
+    origin_price = existing.get("origin_price") if same_cycle else close
+    timing_score, remaining, move_percent = _timing_metrics(
+        symbol, direction, close, origin_price, asset_type="INDEX"
+    )
+    stage = f"CONFIRMED {direction}" if direction else "WATCH"
+    trade_status = _trade_status_for(stage, existing_status if same_cycle else "")
+    option_bias = "BUY CALL" if direction == "BUY" else "BUY PUT" if direction == "SELL" else "WATCH"
+
+    if tracked_open:
+        stage = existing_stage
+        trade_status = existing_status
+        option_bias = str(existing.get("option_bias", option_bias))
+    elif closed_same_signal:
+        stage = "CLOSED"
+        trade_status = existing_status
+    elif direction and move_percent > late_entry_threshold(symbol, "INDEX"):
+        stage = "LATE ENTRY"
+        trade_status = "NOT ACTIVE"
+
+    record = {
+        "symbol": symbol,
+        "sector": "INDEX",
+        "trend": trend,
+        "signal_stage": stage,
+        "action": action if direction else "WATCH",
+        "trade_status": trade_status,
+        "option_bias": option_bias,
+        "setup_type": "BREAKOUT" if direction == "BUY" else "BREAKDOWN" if direction == "SELL" else "",
+        "opportunity_score": score,
+        "timing_score": timing_score,
+        "opportunity_remaining_pct": remaining,
+        "confidence": confidence,
+        "reason": reason,
+        "signal_created_time": created_time,
+        "last_updated_time": updated_time,
+        "signal_age": signal_age(created_time, current),
+        **_flags(stage),
+        "direction": direction,
+        "origin_price": origin_price,
+        "is_tracked": _bool(existing.get("is_tracked")) if same_cycle and existing else False,
+    }
+    _validate_record(record)
+    if existing is not None:
+        state_index = registry[matches].index[-1]
+        for column in REGISTRY_COLUMNS:
+            registry.at[state_index, column] = record[column]
+    else:
+        registry = pd.concat(
+            [registry, pd.DataFrame([record], columns=list(REGISTRY_COLUMNS)).astype(object)],
+            ignore_index=True,
+        )
+    _save_registry(registry)
+    return record
 
 
 def update_trade_contract(
@@ -439,6 +554,7 @@ def apply_registry_to_frame(frame):
         "trade_status": "Trade Status",
         "option_bias": "Option Bias",
         "timing_score": "Timing Score",
+        "opportunity_remaining_pct": "Opportunity Remaining %",
         "signal_created_time": "Signal Created Time",
         "last_updated_time": "Last Updated Time",
         "signal_age": "Signal Age",

@@ -2,3 +2,192 @@
 2026-07-02 09:45:14,770 WARNING option_engine.zerodha_provider: No quote returned for NFO:LT26JUL4060PE
 2026-07-02 23:01:50,833 WARNING option_engine.zerodha_provider: No quote returned for NFO:LT26JUL4060PE
 2026-07-02 23:39:32,628 WARNING option_engine.zerodha_provider: No quote returned for NFO:LT26JUL4060PE
+2026-07-03 09:31:17,961 ERROR option_engine.v2_engine: Option V2 analysis failed for LT
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract LT26JUL4020PE is unavailable; original trade remains locked
+2026-07-03 09:31:35,729 ERROR option_engine.v2_engine: Option V2 analysis failed for HCLTECH
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract HCLTECH26JUL1080CE is unavailable; original trade remains locked
+2026-07-03 09:48:35,155 ERROR option_engine.v2_engine: Option V2 analysis failed for LT
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract LT26JUL4020PE is unavailable; original trade remains locked
+2026-07-03 09:48:43,857 ERROR option_engine.v2_engine: Option V2 analysis failed for HCLTECH
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract HCLTECH26JUL1080CE is unavailable; original trade remains locked
+2026-07-03 10:01:27,000 ERROR option_engine.v2_engine: Option V2 analysis failed for LT
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract LT26JUL4020PE is unavailable; original trade remains locked
+2026-07-03 10:02:01,870 ERROR option_engine.v2_engine: Option V2 analysis failed for HCLTECH
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract HCLTECH26JUL1080CE is unavailable; original trade remains locked
+2026-07-03 10:36:32,758 ERROR option_engine.v2_engine: Option V2 analysis failed for HCLTECH
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract HCLTECH26JUL1080CE is unavailable; original trade remains locked
+2026-07-03 10:36:39,278 ERROR option_engine.v2_engine: Option V2 analysis failed for LT
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract LT26JUL4020PE is unavailable; original trade remains locked
+2026-07-03 11:00:46,918 ERROR option_engine.v2_engine: Option V2 analysis failed for HCLTECH
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract HCLTECH26JUL1080CE is unavailable; original trade remains locked
+2026-07-03 11:02:13,054 ERROR option_engine.v2_engine: Option V2 analysis failed for LT
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract LT26JUL4020PE is unavailable; original trade remains locked
+2026-07-03 11:29:30,903 ERROR option_engine.v2_engine: Option V2 analysis failed for HCLTECH
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract HCLTECH26JUL1080CE is unavailable; original trade remains locked
+2026-07-03 11:29:54,778 ERROR option_engine.v2_engine: Option V2 analysis failed for LT
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract LT26JUL4020PE is unavailable; original trade remains locked
+2026-07-03 11:46:53,891 ERROR option_engine.v2_engine: Option V2 analysis failed for HCLTECH
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract HCLTECH26JUL1080CE is unavailable; original trade remains locked
+2026-07-03 11:47:11,478 ERROR option_engine.v2_engine: Option V2 analysis failed for BAJFINANCE
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract BAJFINANCE26JUL1020CE is unavailable; original trade remains locked
+2026-07-03 12:05:51,217 ERROR option_engine.v2_engine: Option V2 analysis failed for HCLTECH
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract HCLTECH26JUL1080CE is unavailable; original trade remains locked
+2026-07-03 12:05:59,613 ERROR option_engine.v2_engine: Option V2 analysis failed for BAJFINANCE
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract BAJFINANCE26JUL1020CE is unavailable; original trade remains locked
+2026-07-03 12:06:14,568 ERROR option_engine.v2_engine: Option V2 analysis failed for LT
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract LT26JUL4020PE is unavailable; original trade remains locked
+2026-07-03 12:36:21,086 ERROR option_engine.v2_engine: Option V2 analysis failed for HCLTECH
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract HCLTECH26JUL1080CE is unavailable; original trade remains locked
+2026-07-03 12:36:38,022 ERROR option_engine.v2_engine: Option V2 analysis failed for BAJFINANCE
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract BAJFINANCE26JUL1020CE is unavailable; original trade remains locked
+2026-07-03 12:37:44,129 ERROR option_engine.v2_engine: Option V2 analysis failed for LT
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract LT26JUL4020PE is unavailable; original trade remains locked
+2026-07-03 12:58:11,456 ERROR option_engine.v2_engine: Option V2 analysis failed for HCLTECH
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract HCLTECH26JUL1080CE is unavailable; original trade remains locked
+2026-07-03 12:58:53,711 ERROR option_engine.v2_engine: Option V2 analysis failed for BAJFINANCE
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract BAJFINANCE26JUL1020CE is unavailable; original trade remains locked
+2026-07-03 12:59:33,982 ERROR option_engine.v2_engine: Option V2 analysis failed for LT
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract LT26JUL4020PE is unavailable; original trade remains locked
+2026-07-03 13:23:56,979 ERROR option_engine.v2_engine: Option V2 analysis failed for HCLTECH
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 519, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 321, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract HCLTECH26JUL1080CE is unavailable; original trade remains locked
+2026-07-03 13:43:59,731 ERROR option_engine.v2_engine: Option V2 analysis failed for HCLTECH
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 529, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 324, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract HCLTECH26JUL1080CE is unavailable; original trade remains locked
+2026-07-03 14:31:05,323 ERROR option_engine.v2_engine: Option V2 analysis failed for HCLTECH
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 529, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 324, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract HCLTECH26JUL1080CE is unavailable; original trade remains locked
+2026-07-03 15:35:32,644 ERROR option_engine.v2_engine: Option V2 analysis failed for HCLTECH
+Traceback (most recent call last):
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 542, in run
+    records.append(self._analyze_candidate(row))
+  File "/Users/saikiranadhikari/Future/T-Assistance-bot-v2.2/option_engine/v2_engine.py", line 327, in _analyze_candidate
+    raise ValueError(
+ValueError: Tracked option contract HCLTECH26JUL1080CE is unavailable; original trade remains locked

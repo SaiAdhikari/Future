@@ -10,6 +10,7 @@ from option_engine.option_config import (
     INDEX_OPTION_WATCHLIST_TEXT,
     OPTION_DASHBOARD_TEXT,
     OPTION_OVERVIEW_TEXT,
+    OPTION_ROOT_WATCHLIST_TEXT,
     OPTION_SIGNAL_COLUMNS,
     OPTION_SIGNALS_CSV,
     OPTION_SIGNALS_TEXT,
@@ -108,13 +109,33 @@ def _write_asset_report(path, title, signals):
         _write_section(file, "CLOSED TRADES", signals[closed_mask])
 
 
+def _overview_row(row):
+    return (
+        display(row.get("Stock")), display(row.get("Signal Stage")),
+        display(row.get("Suggested Option")), "-", "-", "-", "-",
+        display(row.get("Option Signal Score")), display(row.get("Trade Quality")),
+        display(row.get("Trade Status")), "V1 underlying-only plan",
+    )
+
+
+def _write_overview(path, title, signals):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as file:
+        file.write(f"{title}\n")
+        file.write("=" * 100 + "\n\n")
+        write_table(
+            file,
+            (_overview_row(row) for _, row in signals.iterrows()),
+            ("Stock", "Stage", "Option", "Entry", "SL", "T1", "T2", "Score", "Quality", "Status", "Note"),
+        )
+
+
 def _remove_stale_reports():
     stale_paths = (
         OPTION_DASHBOARD_TEXT,
         OPTION_WATCHLIST_TEXT,
         INDEX_OPTION_DASHBOARD_TEXT,
         INDEX_OPTION_WATCHLIST_TEXT,
-        OPTION_OVERVIEW_TEXT,
     )
     for path in stale_paths:
         try:
@@ -138,6 +159,12 @@ def write_option_reports(signals, active, watchlist):
 
     _write_asset_report(OPTION_SIGNALS_TEXT, "EQUITY STOCK OPTION SIGNALS", stock_signals)
     _write_asset_report(INDEX_OPTION_SIGNALS_TEXT, "INDEX OPTION SIGNALS", index_signals)
+    _write_overview(OPTION_OVERVIEW_TEXT, "OPTION ENGINE OVERVIEW", signals)
+    watch = signals[
+        signals["Suggested Option"].fillna("").astype(str).eq("")
+        | signals["Signal Stage"].fillna("").astype(str).str.contains("MOMENTUM|LATE|AVOID")
+    ]
+    _write_overview(OPTION_ROOT_WATCHLIST_TEXT, "OPTION WATCHLIST", watch)
     _remove_stale_reports()
 
     return (
