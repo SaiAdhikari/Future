@@ -25,7 +25,7 @@ OPEN_STATUSES = {
     "ACTIVE",
     "TARGET 1 HIT",
 }
-CLOSED_STATUSES = {"SL HIT", "TARGET 2 HIT", "EXPIRED", "CLOSED"}
+CLOSED_STATUSES = {"SL HIT", "TARGET 2 HIT", "EXPIRED", "CLOSED", "INVALIDATED"}
 ALLOWED_TRACKER_STATUSES = OPEN_STATUSES | CLOSED_STATUSES
 CLASSIFICATION_COLUMNS = (
     "Fresh Entry Allowed",
@@ -66,6 +66,10 @@ TRADE_COLUMNS = (
     "Underlying Target 2",
     "Current Underlying",
     "Current LTP",
+    "Option Day High At Entry",
+    "Option Day Low At Entry",
+    "Underlying Day High At Entry",
+    "Underlying Day Low At Entry",
     "Current P&L",
     "Current P&L %",
     "Signal Score",
@@ -245,8 +249,15 @@ def _classification(row, trade, timestamp, status=None):
         status_value = _text(trade.get("Status")) or _text(
             row.get("Trade Status", "CLOSED")
         )
-    trade_status = _canonical_trade_status(status_value)
-    existing_open = bool(trade) and _is_open(trade_status)
+    # A scanner row may legitimately be NOT ACTIVE. Do not canonicalize that to
+    # CLOSED unless there is an actual tracked trade behind the row.
+    trade_status = (
+        _canonical_trade_status(status_value)
+        if trade else status_value.upper()
+    )
+    existing_open = bool(trade) and _is_open(
+        _canonical_trade_status(trade.get("Status", trade_status))
+    )
     stage = _text(row.get("Signal Type")) or _text(row.get("Signal Stage"))
     stage = stage.upper()
     action = _text(trade.get("Stock Action")) or _text(
@@ -297,10 +308,10 @@ def _classification(row, trade, timestamp, status=None):
         active and confirmed and not existing_open and not entry_missed and not reversal
     )
 
-    if trade_status in CLOSED_STATUSES:
-        setup_status = "CLOSED"
-    elif reversal:
+    if reversal or trade_status == "INVALIDATED":
         setup_status = "EXIT / INVALIDATED"
+    elif trade_status in CLOSED_STATUSES:
+        setup_status = "CLOSED"
     elif existing_open:
         setup_status = "ACTIVE OLD TRADE"
     elif entry_missed:
@@ -336,7 +347,26 @@ def _profit(entry, ltp):
     return amount, percent
 
 
-def _status_for(trade, row):
+def _extreme_hit(trade, row, timestamp, current_name, baseline_name, level, above):
+    """Use day extremes only when they can be proven to occur after entry."""
+
+    current = _float(row.get(current_name))
+    if current is None or level is None:
+        return False
+    signal_date = _date(trade.get("Created At", trade.get("Signal Created Time")))
+    current_date = _date(timestamp)
+    crossed = current >= level if above else current <= level
+    if not crossed:
+        return False
+    if signal_date and current_date and signal_date < current_date:
+        return True
+    baseline = _float(trade.get(baseline_name))
+    if baseline is None:
+        return False
+    return baseline < level if above else baseline > level
+
+
+def _status_for(trade, row, timestamp):
     ltp = _float(row.get("LTP"))
     stop_loss = _float(trade.get("SL"))
     target = _float(trade.get("Target"))
@@ -346,6 +376,46 @@ def _status_for(trade, row):
     underlying_target_2 = _float(trade.get("Underlying Target 2"))
     spot = _float(row.get("Spot Price"))
     action = str(trade.get("Stock Action", "")).upper()
+
+    option_sl_hit_by_range = _extreme_hit(
+        trade, row, timestamp, "Option Low", "Option Day Low At Entry",
+        stop_loss, above=False,
+    )
+    option_t1_hit_by_range = _extreme_hit(
+        trade, row, timestamp, "Option High", "Option Day High At Entry",
+        target, above=True,
+    )
+    option_t2_hit_by_range = _extreme_hit(
+        trade, row, timestamp, "Option High", "Option Day High At Entry",
+        target_2, above=True,
+    )
+    underlying_sl_hit_by_range = (
+        _extreme_hit(
+            trade, row, timestamp, "Day Low", "Underlying Day Low At Entry",
+            underlying_stop, above=False,
+        ) if action == "BUY" else _extreme_hit(
+            trade, row, timestamp, "Day High", "Underlying Day High At Entry",
+            underlying_stop, above=True,
+        )
+    )
+    underlying_t1_hit_by_range = (
+        _extreme_hit(
+            trade, row, timestamp, "Day High", "Underlying Day High At Entry",
+            underlying_target, above=True,
+        ) if action == "BUY" else _extreme_hit(
+            trade, row, timestamp, "Day Low", "Underlying Day Low At Entry",
+            underlying_target, above=False,
+        )
+    )
+    underlying_t2_hit_by_range = (
+        _extreme_hit(
+            trade, row, timestamp, "Day High", "Underlying Day High At Entry",
+            underlying_target_2, above=True,
+        ) if action == "BUY" else _extreme_hit(
+            trade, row, timestamp, "Day Low", "Underlying Day Low At Entry",
+            underlying_target_2, above=False,
+        )
+    )
 
     underlying_sl_hit = spot is not None and underlying_stop is not None and (
         (action == "BUY" and spot <= underlying_stop)
@@ -359,9 +429,18 @@ def _status_for(trade, row):
         (action == "BUY" and spot >= underlying_target_2)
         or (action == "SELL" and spot <= underlying_target_2)
     )
-    option_sl_hit = ltp is not None and stop_loss is not None and ltp <= stop_loss
-    option_t1_hit = ltp is not None and target is not None and ltp >= target
-    option_t2_hit = ltp is not None and target_2 is not None and ltp >= target_2
+    option_sl_hit = (
+        ltp is not None and stop_loss is not None and ltp <= stop_loss
+    ) or option_sl_hit_by_range
+    option_t1_hit = (
+        ltp is not None and target is not None and ltp >= target
+    ) or option_t1_hit_by_range
+    option_t2_hit = (
+        ltp is not None and target_2 is not None and ltp >= target_2
+    ) or option_t2_hit_by_range
+    underlying_sl_hit = underlying_sl_hit or underlying_sl_hit_by_range
+    underlying_t1_hit = underlying_t1_hit or underlying_t1_hit_by_range
+    underlying_t2_hit = underlying_t2_hit or underlying_t2_hit_by_range
 
     if option_sl_hit or underlying_sl_hit:
         return "SL HIT"
@@ -423,6 +502,10 @@ def _new_trade(row, timestamp):
         "Underlying Target 2": row.get("Underlying Target 2", ""),
         "Current Underlying": row.get("Spot Price", ""),
         "Current LTP": current_ltp,
+        "Option Day High At Entry": row.get("Option High", ""),
+        "Option Day Low At Entry": row.get("Option Low", ""),
+        "Underlying Day High At Entry": row.get("Day High", ""),
+        "Underlying Day Low At Entry": row.get("Day Low", ""),
         "Current P&L": pnl,
         "Current P&L %": pnl_percent,
         "Signal Score": row.get("Signal Score", ""),
@@ -603,11 +686,16 @@ def update_trade_state(results):
 
         if _is_open(previous_status) and key in current_rows:
             row = current_rows[key]
-            status = _status_for(record, row)
+            status = _status_for(record, row, timestamp)
             pnl, pnl_percent = _profit(record.get("Entry"), row.get("LTP"))
             if _float(record.get("Original ATM Strike")) is None:
                 record["Original ATM Strike"] = row.get("Current ATM Strike", "")
             classification = _classification(row, record, timestamp, status=status)
+            if classification["Reversal Warning"]:
+                status = "INVALIDATED"
+                classification = _classification(
+                    row, record, timestamp, status=status
+                )
             record.update(
                 {
                     "Last Updated Time": timestamp,
@@ -647,7 +735,11 @@ def update_trade_state(results):
 
         elif str(record.get("Status", "")).upper() in CLOSED_STATUSES:
             record["Fresh Entry Allowed"] = False
-            record["Current Setup Status"] = "CLOSED"
+            record["Current Setup Status"] = (
+                "EXIT / INVALIDATED"
+                if str(record.get("Status", "")).upper() == "INVALIDATED"
+                else "CLOSED"
+            )
             if (
                 not _bool(record.get("Rearm Ready"))
                 and position_key not in current_confirmed_active_positions

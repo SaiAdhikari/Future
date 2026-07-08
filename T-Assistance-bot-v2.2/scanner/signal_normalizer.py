@@ -23,6 +23,7 @@ ALLOWED_SIGNAL_STAGES = {
     "LATE ENTRY",
     "EXPIRED",
     "CLOSED",
+    "INVALIDATED",
     "AVOID",
 }
 ALLOWED_ACTIONS = {"BUY", "SELL", "WATCH", "PREPARE", "AVOID"}
@@ -35,6 +36,7 @@ ALLOWED_TRADE_STATUSES = {
     "SL HIT",
     "EXPIRED",
     "CLOSED",
+    "INVALIDATED",
 }
 
 NORMALIZED_FIELDS = (
@@ -255,7 +257,10 @@ def _late_entry(symbol, stage, direction, current_price, existing, asset_type="S
 
 def _trade_status_for(stage, previous_status=""):
     prior = str(previous_status).upper()
-    if prior in ("ACTIVE", "TARGET 1 HIT", "TARGET 2 HIT", "SL HIT", "EXPIRED", "CLOSED"):
+    if prior in (
+        "ACTIVE", "TARGET 1 HIT", "TARGET 2 HIT", "SL HIT", "EXPIRED",
+        "CLOSED", "INVALIDATED",
+    ):
         return prior
     if stage.startswith("CONFIRMED"):
         return "WAITING FOR ENTRY"
@@ -322,10 +327,25 @@ def normalize_results(results, timestamp=None):
             and direction == existing_direction
             and stage.startswith("CONFIRMED")
         )
+        pending_confirmed = bool(
+            existing
+            and existing_stage.startswith("CONFIRMED")
+            and existing_status == "WAITING FOR ENTRY"
+            and existing_direction == direction
+            and stage not in ("WATCH", "AVOID")
+        )
 
         if tracked_open:
             # A tracked trade owns its original direction and classification until
             # its locked stop/target closes it. Fresh scanner labels cannot rewrite it.
+            stage = existing_stage
+            action = str(existing.get("action", action)).upper()
+            option_bias = str(existing.get("option_bias", option_bias))
+            direction = existing_direction
+        elif pending_confirmed:
+            # Confirmation is a lifecycle milestone. A later weaker snapshot in
+            # the same direction may update prices, but must not demote it back
+            # to momentum/prepare.
             stage = existing_stage
             action = str(existing.get("action", action)).upper()
             option_bias = str(existing.get("option_bias", option_bias))
@@ -345,7 +365,7 @@ def normalize_results(results, timestamp=None):
             and str(existing.get("direction", "")).upper() == direction
             and str(existing.get("signal_stage", "")).upper() not in ("EXPIRED", "CLOSED", "AVOID")
         )
-        if tracked_open or closed_signal_still_present:
+        if tracked_open or closed_signal_still_present or pending_confirmed:
             same_cycle = True
         created_time = existing.get("signal_created_time") if same_cycle else updated_time
         origin_price = existing.get("origin_price") if same_cycle else current_price
@@ -531,7 +551,7 @@ def update_trade_contract(
         )
         for field, value in _flags(locked_stage).items():
             registry.at[index, field] = value
-    if close_stage or status in ("TARGET 2 HIT", "SL HIT", "CLOSED"):
+    if close_stage or status in ("TARGET 2 HIT", "SL HIT", "CLOSED", "INVALIDATED"):
         registry.at[index, "signal_stage"] = "CLOSED"
         registry.at[index, "action"] = str(action).upper() if str(action).upper() in ("BUY", "SELL") else registry.at[index, "action"]
         registry.at[index, "is_confirmed"] = False

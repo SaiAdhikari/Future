@@ -10,7 +10,9 @@ if __package__ in (None, ""):
 
 from core.session_manager import connect  # noqa: E402
 from core.report_sync import synchronize_normalized_reports  # noqa: E402
+from intelligence.movement_state import refresh_movement_state  # noqa: E402
 from reports.v23_report_manager import generate_v23_reports  # noqa: E402
+from future_predictor.writer import write_predictor_report  # noqa: E402
 from option_engine.option_config import OPTION_LOG_FILE  # noqa: E402
 from option_engine.option_loader import (  # noqa: E402
     OptionEngineInputError,
@@ -59,7 +61,16 @@ def main():
         errors = input_errors + errors
         _, history = write_v2_reports(results, errors)
         synchronize_normalized_reports()
+        try:
+            movement, _, movement_errors = refresh_movement_state()
+            available = int(movement["Outlook"].astype(str).ne("DATA INSUFFICIENT").sum())
+            movement_status = f"{available}/{len(movement)} indexes updated"
+            if movement_errors:
+                movement_status += f" ({len(movement_errors)} constituent data warnings)"
+        except Exception as error:
+            movement_status = f"unavailable ({error})"
         generate_v23_reports()
+        predictor_file, _ = write_predictor_report()
     except (OptionEngineInputError, RuntimeError, ValueError) as error:
         print(f"Option Engine Error: {error}")
         return 1
@@ -82,6 +93,8 @@ def main():
     print(f"Momentum setups: {momentum_count}")
     print(f"Watch / avoid: {watch_count}")
     print(f"Data errors: {len(errors)}")
+    print(f"Movement intelligence: {movement_status}")
+    print(f"Predictor: {predictor_file}")
     print(f"History: {history}")
     print("Reports generated.")
     print("Done.")

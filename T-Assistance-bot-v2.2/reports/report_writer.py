@@ -32,7 +32,7 @@ def _is_open(stock):
 
 def _is_closed(stock):
     return stock["signal_stage"] in ("CLOSED", "EXPIRED") or stock["trade_status"] in (
-        "TARGET 2 HIT", "SL HIT", "EXPIRED", "CLOSED",
+        "TARGET 2 HIT", "SL HIT", "EXPIRED", "CLOSED", "INVALIDATED",
     )
 
 

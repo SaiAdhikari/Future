@@ -87,7 +87,7 @@ def _write_asset_report(path, title, signals):
     statuses = _statuses(signals) if not signals.empty else pd.Series("", index=signals.index)
     tracked_mask = statuses.isin(("ACTIVE", "TARGET 1 HIT"))
     closed_mask = types.isin(("CLOSED", "EXPIRED")) | statuses.isin(
-        ("TARGET 2 HIT", "SL HIT", "EXPIRED", "CLOSED")
+        ("TARGET 2 HIT", "SL HIT", "EXPIRED", "CLOSED", "INVALIDATED")
     )
     confirmed_mask = types.str.startswith("CONFIRMED") & ~tracked_mask & ~closed_mask
     momentum_mask = types.str.contains("MOMENTUM") & ~tracked_mask & ~closed_mask

@@ -1,0 +1,14 @@
+{
+  "available_capital": 25000.0,
+  "blocked_capital": 0.0,
+  "current_capital": 25000.0,
+  "daily_pnl": 0.0,
+  "daily_return_pct": 0.0,
+  "mode": "paper",
+  "realized_pnl": 0.0,
+  "starting_capital": 25000.0,
+  "trade_date": "2026-07-08",
+  "trades_today": 0,
+  "unrealized_pnl": 0.0,
+  "updated_at": "2026-07-08 23:26:16"
+}

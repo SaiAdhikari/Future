@@ -5,6 +5,7 @@ import shutil
 
 import pandas as pd
 
+from entry_optimizer.premium_decision import apply_premium_decisions
 from entry_optimizer.premium_report import (
     CSV_FILE as PREMIUM_ENTRY_CSV,
     HEADERS as PREMIUM_ENTRY_HEADERS,
@@ -13,6 +14,7 @@ from entry_optimizer.premium_report import (
     write_premium_entry_reports,
 )
 from reports.table_formatter import short_text, write_table
+from option_engine.journey import enrich_journey
 from option_engine.option_config import (
     INDEX_OPTION_DASHBOARD_TEXT,
     INDEX_OPTION_SIGNALS_CSV,
@@ -55,6 +57,15 @@ def _signal_types(frame):
     return frame[source].fillna("").astype(str).str.upper()
 
 
+def _trade_statuses(frame):
+    if frame.empty:
+        return pd.Series("", index=frame.index)
+    for source in ("Trade Status", "Lifecycle Status", "Status"):
+        if source in frame.columns:
+            return frame[source].fillna("").astype(str).str.upper()
+    return pd.Series("", index=frame.index)
+
+
 def _asset_rows(frame, asset_type):
     if frame.empty or "Asset Type" not in frame.columns:
         return frame.iloc[0:0].copy()
@@ -75,7 +86,7 @@ def _flag(frame, column):
 
 SUMMARY_HEADERS = (
     "Stock", "Stage", "Option", "Entry", "SL", "T1", "T2", "Score",
-    "Quality", "Setup", "Status", "Note",
+    "Quality", "Setup", "Status", "Journey", "Fresh?", "Note",
 )
 
 
@@ -128,7 +139,10 @@ def _avoid_rows(frame):
 def _closed_result_rows(frame):
     if frame.empty:
         return frame
-    return frame[_signal_types(frame).isin(("CLOSED", "EXPIRED"))]
+    return frame[
+        _signal_types(frame).isin(("CLOSED", "EXPIRED"))
+        | _trade_statuses(frame).isin(("TARGET 2 HIT", "SL HIT", "EXPIRED", "CLOSED", "INVALIDATED"))
+    ]
 
 
 def _summary_row(row):
@@ -144,6 +158,8 @@ def _summary_row(row):
         _pick(row, "Trade Quality"),
         _pick(row, "Current Setup Status"),
         _pick(row, "Trade Status", "Status", "Lifecycle Status"),
+        _pick(row, "Journey Status"),
+        _pick(row, "Fresh Entry Possible"),
         short_text(_classification_note(row), 54),
     )
 
@@ -228,14 +244,14 @@ def _timeline_lines(value):
 
 def _write_premium_table(file, rows):
     file.write("OPTION PREMIUM ENTRY VIEW — FINAL ACTIONABLE ENTRY\n")
-    file.write("Use this for BUY NOW / WAIT. It is based on the selected CE/PE premium, not the stock price.\n")
+    file.write("Use Final Decision for action. Premium Location only describes the selected CE/PE price position.\n")
     write_table(
         file,
         (premium_row(row) for _, row in rows.iterrows()),
         PREMIUM_ENTRY_HEADERS,
     )
     file.write(
-        "Fresh/confirmed labels describe the scanner signal. Enter immediately only when this premium view says BUY NOW.\n\n"
+        "BUY NOW is permitted only when lifecycle, freshness, tradability, market hours and premium location all agree.\n\n"
     )
 
 
@@ -254,6 +270,8 @@ def _write_trade_card(file, row):
     file.write(f"Action           : {action}\n")
     file.write(f"Trade Status     : {status}\n")
     file.write(f"Current Setup    : {_pick(row, 'Current Setup Status')}\n")
+    file.write(f"Journey          : {_pick(row, 'Journey Status')}\n")
+    file.write(f"Journey Note     : {_pick(row, 'Journey Note')}\n")
     file.write(
         f"Fresh Entry      : {'YES' if _as_bool(row.get('Fresh Entry Allowed')) else 'NO'}\n"
     )
@@ -275,12 +293,18 @@ def _write_trade_card(file, row):
     )
     file.write(f"Option           : {_pick(row, 'Option Symbol')}\n")
     file.write("\nOPTION PREMIUM ENTRY VIEW — FINAL ACTIONABLE ENTRY\n")
+    file.write(f"Final Decision   : {_pick(row, 'premium_final_decision')}\n")
+    file.write(f"Decision Reason  : {_pick(row, 'premium_decision_reason')}\n")
     file.write(f"Premium Now / EMA8: {_pick(row, 'premium_current')} / {_pick(row, 'premium_ema8')}\n")
     file.write(
         f"Support / Resistance: {_pick(row, 'premium_support')} / "
         f"{_pick(row, 'premium_resistance')}\n"
     )
-    file.write(f"Entry View       : {_pick(row, 'premium_entry_status')}\n")
+    file.write(f"Premium Location: {_pick(row, 'premium_entry_status')}\n")
+    file.write(
+        f"Data Status / Age: {_pick(row, 'premium_data_status')} / "
+        f"{_pick(row, 'premium_data_age')}\n"
+    )
     file.write(f"Ideal Entry Zone : {_pick(row, 'premium_ideal_entry_zone')}\n")
     file.write(f"Entry Quality    : {_pick(row, 'premium_entry_quality')}\n")
     file.write(f"RR Now / Ideal   : {_pick(row, 'rr_now')} / {_pick(row, 'rr_ideal')}\n")
@@ -297,6 +321,13 @@ def _write_trade_card(file, row):
     file.write(f"Current LTP      : {current_ltp}\n")
     if current_pnl != "-":
         file.write(f"Current P&L      : {current_pnl} ({current_pnl_percent}%)\n")
+    if _pick(row, "Distance From Entry %") != "-":
+        file.write(
+            "Journey Distance : "
+            f"Entry {_pick(row, 'Distance From Entry %')}% | "
+            f"T1 {_pick(row, 'Distance To T1 %')}% | "
+            f"SL {_pick(row, 'Distance To SL %')}%\n"
+        )
     file.write("Why this setup:\n")
     for reason in _reason_bullets(row):
         file.write(f"  - {short_text(reason, 96)}\n")
@@ -471,6 +502,12 @@ def _remove_stale_reports():
 def write_v2_reports(results, errors=None):
     errors = errors or []
     results, open_trades, closed_trades = update_trade_state(results)
+    results = apply_premium_decisions(results)
+    open_trades = apply_premium_decisions(open_trades)
+    closed_trades = apply_premium_decisions(closed_trades)
+    results = enrich_journey(results)
+    open_trades = enrich_journey(open_trades)
+    closed_trades = enrich_journey(closed_trades)
 
     stock_results = _asset_rows(results, "STOCK")
     index_results = _asset_rows(results, "INDEX")
@@ -478,8 +515,8 @@ def write_v2_reports(results, errors=None):
     index_open = _asset_rows(open_trades, "INDEX")
     stock_closed = _asset_rows(closed_trades, "STOCK")
     index_closed = _asset_rows(closed_trades, "INDEX")
-    stock_expired = recent_expired_signals("STOCK")
-    index_expired = recent_expired_signals("INDEX")
+    stock_expired = apply_premium_decisions(recent_expired_signals("STOCK"))
+    index_expired = apply_premium_decisions(recent_expired_signals("INDEX"))
 
     OPTION_SIGNALS_CSV.parent.mkdir(parents=True, exist_ok=True)
     INDEX_OPTION_SIGNALS_CSV.parent.mkdir(parents=True, exist_ok=True)

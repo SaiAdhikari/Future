@@ -68,6 +68,16 @@ def _time(value):
     return "-" if pd.isna(parsed) else parsed.strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _not_before_signal(signal_time, candidate_time):
+    signal = pd.to_datetime(signal_time, errors="coerce")
+    candidate = pd.to_datetime(candidate_time, errors="coerce")
+    if pd.isna(signal):
+        return _time(candidate_time)
+    if pd.isna(candidate) or candidate < signal:
+        return _time(signal_time)
+    return _time(candidate_time)
+
+
 def _price(value):
     number = _number(value)
     if number is None:
@@ -207,6 +217,12 @@ def _load_state():
     for column in STATE_COLUMNS:
         if column not in frame.columns:
             frame[column] = ""
+    for index, row in frame.iterrows():
+        stored_entry = row.get("Entry Signal Time", "")
+        if stored_entry is not None and not pd.isna(stored_entry) and str(stored_entry).strip():
+            frame.at[index, "Entry Signal Time"] = _not_before_signal(
+                row.get("Signal Time", ""), stored_entry
+            )
     return frame.loc[:, list(STATE_COLUMNS)].astype(object)
 
 
@@ -219,6 +235,8 @@ def _entry_time(stock, option, signal_time, candle_time, status, existing_entry_
         index = state[matches].index[-1]
         stored_entry = state.at[index, "Entry Signal Time"]
         entry_time = "" if pd.isna(stored_entry) else str(stored_entry).strip()
+        if entry_time:
+            entry_time = _not_before_signal(signal_time, entry_time)
     else:
         entry_time = ""
         state = pd.concat(
@@ -246,7 +264,7 @@ def _entry_time(stock, option, signal_time, candle_time, status, existing_entry_
         if parsed_existing != "-":
             entry_time = parsed_existing
     if status == "BUY NOW" and not entry_time:
-        entry_time = candle_time
+        entry_time = _not_before_signal(signal_time, candle_time)
     state.at[index, "Entry Signal Time"] = entry_time
     state.at[index, "Last Candle Time"] = candle_time
     state.at[index, "Last Status"] = status

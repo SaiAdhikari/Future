@@ -1,0 +1,3 @@
+Index,Data Time,Outlook,Movement Score,Evidence,Confirmation,Weighted 15m %,Breadth Up,Breadth Down,Breadth Flat,Spot 15m %,Spot EMA State,OI View,Weight Coverage %,Constituents Used,Component Detail,Current Spot,Run Time,Track Record,Forecasts
+NIFTY,2026-07-08 15:25:00,SIDEWAYS,-2.6,LOW,NOT DIRECTIONAL,-0.006,6,4,0,0.052,ABOVE / RISING,"CALL WRITING, PE LONG BUILD-UP",53.68,10,Constituents -0.6; Breadth +4.0; Spot +8.1; OI -14.0; Volume -0.1,23895.7,2026-07-08 22:36:02,No completed checks,0 pending
+BANKNIFTY,2026-07-08 15:25:00,BULLISH,37.7,MODERATE,DEVELOPING,0.146,9,1,0,0.184,ABOVE / RISING,"CALL WRITING, PE LONG BUILD-UP",86.59,10,Constituents +14.6; Breadth +16.0; Spot +16.0; OI -14.0; Volume +5.1,56826.8,2026-07-08 22:36:02,0/2 correct (early sample),0 pending

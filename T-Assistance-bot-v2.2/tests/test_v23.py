@@ -130,6 +130,138 @@ class V23Tests(unittest.TestCase):
         self.assertEqual(result["signal_stage"], "CONFIRMED BUY")
         self.assertGreaterEqual(result["timing_score"], 40)
 
+    def test_confirmed_signal_does_not_regress_to_momentum_same_cycle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(signal_normalizer, "SIGNAL_REGISTRY_FILE", Path(temp) / "registry.csv"):
+                first = signal_normalizer.normalize_results(
+                    [stock(symbol="M&M", action="BUY")], "2026-07-06 11:45:00"
+                )[0]
+                momentum_input = stock(symbol="M&M", action="OBSERVE", close=100.2)
+                momentum_input["relative_strength"] = 2.0
+                momentum_input["volume_ratio"] = 2.0
+                momentum_input["opportunity_score"] = 85
+                second = signal_normalizer.normalize_results(
+                    [momentum_input], "2026-07-06 12:00:00"
+                )[0]
+        self.assertEqual(first["signal_stage"], "CONFIRMED BUY")
+        self.assertEqual(second["signal_stage"], "CONFIRMED BUY")
+        self.assertEqual(second["trade_status"], "WAITING FOR ENTRY")
+
+    def test_old_option_day_low_closes_locked_trade_at_original_sl(self):
+        trade = {
+            "Created At": "2026-07-02 11:20:37",
+            "Signal Created Time": "2026-07-02 11:20:37",
+            "Stock Action": "SELL", "Status": "ACTIVE",
+            "SL": 66.19, "Target": 121.34, "Target 2": 143.41,
+            "Underlying SL": 4045, "Underlying Target": 3990,
+            "Underlying Target 2": 3970,
+        }
+        row = {
+            "LTP": 77.6, "Option Low": 66.0, "Option High": 90.0,
+            "Spot Price": 4020, "Day High": 4030, "Day Low": 4000,
+        }
+        self.assertEqual(
+            trade_tracker._status_for(trade, row, "2026-07-06 10:07:00"),
+            "SL HIT",
+        )
+
+    def test_untracked_momentum_is_not_classified_as_closed(self):
+        classification = trade_tracker._classification(
+            {
+                "Signal Stage": "MOMENTUM SELL", "Signal Type": "Momentum SELL",
+                "Trade Status": "NOT ACTIVE", "Stock Action": "SELL",
+                "Stock Trend": "STRONG BEARISH", "Active": False,
+            },
+            None,
+            "2026-07-06 12:00:00",
+        )
+        self.assertEqual(classification["Current Setup Status"], "MOMENTUM SETUP")
+
+    def test_prepare_rows_are_option_candidates_for_early_entry(self):
+        frame = pd.DataFrame(
+            [
+                {
+                    "Stock": "SUNPHARMA", "Sector": "PHARMA",
+                    "Trend": "STRONG BEARISH", "Action": "PREPARE",
+                    "Close": 1908.0, "Strength": -80,
+                    "Relative Strength": -0.8, "Confidence": "★★★☆☆",
+                    "Reason": "Near breakdown", "Signal Stage": "PREPARE SELL",
+                    "Trade Status": "NOT ACTIVE", "Option Bias": "BUY PUT",
+                    "Timing Score": 70, "Signal Created Time": "2026-07-08 10:02:00",
+                    "Last Updated Time": "2026-07-08 10:02:00",
+                    "Signal Age": "0m", "Is Late Entry": False,
+                    "Is Confirmed": False, "Is Momentum": False,
+                    "Is Watchlist": True,
+                }
+            ]
+        )
+
+        candidates = OptionEngineV2._build_stock_candidates(frame)
+
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates.iloc[0]["Action"], "SELL")
+        self.assertEqual(candidates.iloc[0]["Signal Bucket"], "PREPARE")
+
+    def test_reversal_invalidates_trade_and_cannot_reopen_same_cycle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            state_file = root / "trades.csv"
+            record = {column: "" for column in trade_tracker.TRADE_COLUMNS}
+            record.update(
+                {
+                    "Trade ID": "T1", "Signal Cycle ID": "SIG_TEST",
+                    "Signal Created Time": "2026-07-06 10:00:00",
+                    "Created At": "2026-07-06 10:00:00", "Status": "ACTIVE",
+                    "Asset Type": "STOCK", "Stock": "DRREDDY",
+                    "Stock Action": "BUY", "Signal Type": "Confirmed BUY",
+                    "Option Symbol": "DRREDDY100CE", "Entry": 40, "SL": 32,
+                    "Target": 52, "Target 2": 60,
+                    "Current Setup Status": "ACTIVE OLD TRADE",
+                }
+            )
+            pd.DataFrame([record], columns=list(trade_tracker.TRADE_COLUMNS)).to_csv(
+                state_file, index=False
+            )
+
+            def row(trend):
+                return pd.DataFrame(
+                    [{
+                        "Signal Cycle ID": "SIG_TEST", "Asset Type": "STOCK",
+                        "Stock": "DRREDDY", "Stock Action": "BUY", "Action": "BUY",
+                        "Stock Trend": trend, "Signal Stage": "CONFIRMED BUY",
+                        "Signal Type": "Confirmed BUY", "Signal Bucket": "CONFIRMED",
+                        "Trade Status": "ACTIVE", "Option Symbol": "DRREDDY100CE",
+                        "LTP": 39, "Spot Price": 100, "Active": True,
+                        "Option Entry": 40, "Option SL": 32,
+                        "Option Target 1": 52, "Option Target 2": 60,
+                    }]
+                )
+
+            patches = (
+                patch.object(trade_tracker, "TRADE_STATE_FILE", state_file),
+                patch.object(trade_tracker, "TRADE_JOURNAL_FILE", root / "journal.csv"),
+                patch.object(trade_tracker, "_now", return_value="2026-07-06 14:15:00"),
+                patch.object(trade_tracker, "enrich_signal_lifecycle", side_effect=lambda frame, _: frame.copy()),
+                patch.object(trade_tracker, "apply_registry_to_frame", side_effect=lambda frame: frame.copy()),
+                patch.object(trade_tracker, "_publish_trade_lifecycle"),
+                patch.object(trade_tracker, "mark_signal_closed"),
+                patch.object(trade_tracker, "append_signal_event"),
+                patch.object(trade_tracker, "timeline_for", return_value=""),
+            )
+            for active_patch in patches:
+                active_patch.start()
+            try:
+                trade_tracker.update_trade_state(row("STRONG BEARISH"))
+                trade_tracker.update_trade_state(row("STRONG BULLISH"))
+            finally:
+                for active_patch in reversed(patches):
+                    active_patch.stop()
+
+            state = pd.read_csv(state_file)
+        self.assertEqual(len(state), 1)
+        self.assertEqual(state.iloc[0]["Status"], "INVALIDATED")
+        self.assertEqual(state.iloc[0]["Current Setup Status"], "EXIT / INVALIDATED")
+
     def test_index_percentage_threshold_is_persistent(self):
         with tempfile.TemporaryDirectory() as temp:
             with patch.object(signal_normalizer, "SIGNAL_REGISTRY_FILE", Path(temp) / "registry.csv"):

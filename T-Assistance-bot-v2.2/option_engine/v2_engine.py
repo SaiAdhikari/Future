@@ -266,6 +266,9 @@ class OptionEngineV2:
             elif stage in ("MOMENTUM BUY", "MOMENTUM SELL"):
                 action = "BUY" if stage.endswith("BUY") else "SELL"
                 records.append(cls._candidate_from_stock_row(row, action, "MOMENTUM"))
+            elif stage in ("PREPARE BUY", "PREPARE SELL"):
+                action = "BUY" if stage.endswith("BUY") else "SELL"
+                records.append(cls._candidate_from_stock_row(row, action, "PREPARE"))
 
         if not records:
             return pd.DataFrame(columns=list(scanner.columns) + ["Asset Type"])

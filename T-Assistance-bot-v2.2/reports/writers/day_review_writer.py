@@ -50,6 +50,8 @@ def _result(stage, status, move, momentum_confirmed):
         return "WORKED"
     if status == "SL HIT":
         return "FAILED"
+    if status == "INVALIDATED":
+        return "FAILED"
     if stage == "LATE ENTRY":
         return "LATE"
     if "MOMENTUM" in stage or stage.startswith("PREPARE") or stage == "WATCH":
@@ -81,6 +83,8 @@ def _timeline_transitions():
 def _comment(result, status, momentum_confirmed):
     if status == "SL HIT":
         return "Original locked stop loss was hit"
+    if status == "INVALIDATED":
+        return "Current scanner direction reversed; original trade was invalidated"
     if status in ("TARGET 1 HIT", "TARGET 2 HIT"):
         return f"Original locked {status.lower()}"
     if momentum_confirmed:
@@ -151,7 +155,9 @@ def _records():
         current = _number(trade.get("Current Underlying"))
         move = _move(entry, current, action)
         status = str(trade.get("Status", "CLOSED")).upper()
-        stage = "CLOSED" if status in ("SL HIT", "TARGET 2 HIT", "EXPIRED", "CLOSED") else str(trade.get("Signal Type", "CONFIRMED")).upper()
+        stage = "CLOSED" if status in (
+            "SL HIT", "TARGET 2 HIT", "EXPIRED", "CLOSED", "INVALIDATED",
+        ) else str(trade.get("Signal Type", "CONFIRMED")).upper()
         momentum_confirmed = stock in transitions
         result = _result(stage, status, move, momentum_confirmed)
         records.append(

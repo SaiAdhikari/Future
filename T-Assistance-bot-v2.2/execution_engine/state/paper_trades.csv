@@ -1,0 +1,1 @@
+execution_id,signal_id,source,strategy_name,underlying,option_symbol,option_type,entry_time,exit_time,entry_price,exit_price,stop_loss,target_1,target_2,quantity,remaining_quantity,capital_blocked,realized_pnl,unrealized_pnl,status,result,reason

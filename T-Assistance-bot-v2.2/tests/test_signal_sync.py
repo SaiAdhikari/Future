@@ -171,7 +171,7 @@ class SignalNormalizationTests(unittest.TestCase):
 
                 reversal = dict(drifted)
                 reversal["Stock Trend"] = "STRONG BEARISH"
-                reversal_result, reversal_open, _ = trade_tracker.update_trade_state(
+                reversal_result, reversal_open, reversal_closed = trade_tracker.update_trade_state(
                     pd.DataFrame([reversal])
                 )
                 self.assertTrue(reversal_result.iloc[0]["Reversal Warning"])
@@ -179,25 +179,8 @@ class SignalNormalizationTests(unittest.TestCase):
                     reversal_result.iloc[0]["Current Setup Status"],
                     "EXIT / INVALIDATED",
                 )
-                self.assertEqual(reversal_open.iloc[0]["Status"], "ACTIVE")
-
-                changed_contract = dict(changed)
-                changed_contract["Option Symbol"] = "RELIANCE110CE"
-                changed_contract["CE/PE"] = "CE"
-                third, third_open, _ = trade_tracker.update_trade_state(
-                    pd.DataFrame([changed_contract])
-                )
-                self.assertEqual(len(third_open), 1)
-                self.assertEqual(third.iloc[0]["Option Symbol"], "RELIANCE100CE")
-                self.assertEqual(third.iloc[0]["Option Entry"], 100)
-
-                stop_hit = dict(row)
-                stop_hit["LTP"] = 70
-                _, open_after_stop, closed_after_stop = trade_tracker.update_trade_state(
-                    pd.DataFrame([stop_hit])
-                )
-                self.assertTrue(open_after_stop.empty)
-                self.assertEqual(closed_after_stop.iloc[-1]["Status"], "SL HIT")
+                self.assertTrue(reversal_open.empty)
+                self.assertEqual(reversal_closed.iloc[-1]["Status"], "INVALIDATED")
 
                 _, same_signal_open, _ = trade_tracker.update_trade_state(
                     pd.DataFrame([row])

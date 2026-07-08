@@ -2,6 +2,10 @@
 
 import pandas as pd
 
+from entry_optimizer.premium_decision import (
+    PREMIUM_DECISION_FIELDS,
+    apply_premium_decisions,
+)
 from option_engine.option_config import OPTIONS_LIVE_DIR
 from reports.table_formatter import short_text, write_table
 
@@ -13,7 +17,8 @@ CSV_FILE = OUTPUT_DIR / "premium_entry_signals.csv"
 HEADERS = (
     "Stock", "Stage", "Option", "Current Premium", "EMA8", "Support",
     "Resistance", "Entry Style", "Ideal Entry", "Quality", "RR Now",
-    "RR Ideal", "Status", "Signal Time", "Entry Time",
+    "RR Ideal", "Premium Location", "Final Decision", "Data", "Age",
+    "Signal Time", "Entry Time",
 )
 
 
@@ -32,6 +37,9 @@ def premium_row(row):
         row.get("rr_now", "-"),
         row.get("rr_ideal", "-"),
         row.get("premium_entry_status", "-"),
+        row.get("premium_final_decision", "-"),
+        row.get("premium_data_status", "-"),
+        row.get("premium_data_age", "-"),
         row.get("premium_signal_time", row.get("Signal Created Time", "-")),
         row.get("premium_entry_time", "-"),
     )
@@ -47,18 +55,20 @@ def write_premium_entry_reports(results):
         "premium_entry_quality", "rr_now", "rr_ideal",
         "premium_entry_note", "premium_signal_time", "premium_entry_time",
         "premium_candle_time", "premium_entry_trigger",
+        *PREMIUM_DECISION_FIELDS,
     ]
     frame = results.copy() if results is not None else pd.DataFrame()
     for column in columns:
         if column not in frame.columns:
             frame[column] = ""
+    frame = apply_premium_decisions(frame)
     frame.loc[:, columns].to_csv(CSV_FILE, index=False)
 
     with TEXT_FILE.open("w", encoding="utf-8") as file:
         file.write("OPTION PREMIUM ENTRY VIEW — FINAL ACTIONABLE ENTRY\n")
         file.write("=" * 110 + "\n")
-        file.write("Use this view for CE/PE entry timing. BUY NOW means the premium is in its entry zone; WAIT means do not chase.\n")
-        file.write("Signal Time is the original scanner signal. Entry Time is the premium-candle time when BUY NOW first appeared.\n\n")
+        file.write("Premium Location describes price position. Final Decision applies lifecycle, tradability, freshness and market-hours safety.\n")
+        file.write("Signal Time is original. Entry Time is the first observed BUY NOW time and can never predate the signal.\n\n")
         write_table(
             file,
             (premium_row(row) for _, row in frame.iterrows()),
@@ -68,6 +78,7 @@ def write_premium_entry_reports(results):
         for _, row in frame.iterrows():
             file.write(
                 f"- {row.get('Stock', '-')}: "
-                f"{short_text(row.get('premium_entry_note', '-'), 100)}\n"
+                f"{short_text(row.get('premium_decision_reason', '-'), 100)} "
+                f"Premium view: {short_text(row.get('premium_entry_note', '-'), 80)}\n"
             )
     return TEXT_FILE, CSV_FILE

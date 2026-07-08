@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -7,6 +8,10 @@ import pandas as pd
 
 from entry_optimizer import premium_optimizer
 from entry_optimizer import premium_report
+from entry_optimizer.premium_decision import (
+    PREMIUM_DECISION_FIELDS,
+    decide_premium_entry,
+)
 from entry_optimizer.premium_optimizer import (
     ALLOWED_PREMIUM_ENTRY_STATUSES,
     PREMIUM_FIELDS,
@@ -91,6 +96,24 @@ class PremiumEntryOptimizerTests(unittest.TestCase):
         self.assertEqual(first["premium_entry_time"], "2026-07-03 10:00:00")
         self.assertEqual(second["premium_entry_time"], first["premium_entry_time"])
 
+    def test_entry_time_never_predates_signal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state_file = Path(temp) / "premium.csv"
+            with patch.object(
+                premium_optimizer, "PREMIUM_ENTRY_STATE_FILE", state_file
+            ):
+                result = optimize_premium_entry(
+                    stock="TCS",
+                    option_symbol="TCS26JUL2080PE",
+                    current_premium=10,
+                    candles=premium_candles(),
+                    signal_time="2026-07-03 10:05:00",
+                    stop_loss=7.5,
+                    target=13.5,
+                )
+
+        self.assertEqual(result["premium_entry_time"], "2026-07-03 10:05:00")
+
     def test_missing_candles_is_data_unavailable(self):
         with tempfile.TemporaryDirectory() as temp:
             result = self._optimize(Path(temp) / "premium.csv", candles=[])
@@ -127,6 +150,117 @@ class PremiumEntryOptimizerTests(unittest.TestCase):
         self.assertIn("Entry Time", text)
         for field in PREMIUM_FIELDS:
             self.assertIn(field, csv.columns)
+        for field in PREMIUM_DECISION_FIELDS:
+            self.assertIn(field, csv.columns)
+
+
+class PremiumDecisionTests(unittest.TestCase):
+    NOW = datetime(2026, 7, 3, 12, 0, 0)
+
+    @staticmethod
+    def row(**updates):
+        row = {
+            "Signal Stage": "CONFIRMED BUY",
+            "Trade Status": "WAITING FOR ENTRY",
+            "Current Setup Status": "FRESH TRADABLE",
+            "Trade Quality": "GOOD",
+            "Fresh Entry Allowed": True,
+            "Entry Missed": False,
+            "Reversal Warning": False,
+            "Gap Up Old Trade": False,
+            "Bid": 10,
+            "Ask": 10.1,
+            "premium_current": 10,
+            "premium_candle_time": "2026-07-03 11:55:00",
+            "premium_entry_status": "BUY NOW",
+        }
+        row.update(updates)
+        return row
+
+    def test_fresh_confirmed_buy_now_is_actionable(self):
+        result = decide_premium_entry(self.row(), now=self.NOW)
+        self.assertEqual(result["premium_final_decision"], "BUY NOW")
+        self.assertEqual(result["premium_data_status"], "CURRENT")
+
+    def test_lifecycle_and_eligibility_override_premium_buy_now(self):
+        cases = (
+            ({"Trade Status": "CLOSED"}, "CLOSED"),
+            ({"Current Setup Status": "ACTIVE OLD TRADE"}, "OLD TRADE / DO NOT FRESH ENTER"),
+            ({"Entry Missed": True}, "LATE / MISSED"),
+            ({"Current Setup Status": "NOT TRADABLE"}, "AVOID"),
+            ({"Reversal Warning": True}, "EXIT / INVALIDATED"),
+            ({"Signal Stage": "MOMENTUM BUY"}, "WATCH"),
+        )
+        for updates, expected in cases:
+            with self.subTest(expected=expected):
+                result = decide_premium_entry(self.row(**updates), now=self.NOW)
+                self.assertEqual(result["premium_final_decision"], expected)
+
+    def test_strong_momentum_can_be_actionable_before_confirmation(self):
+        buy_now = decide_premium_entry(
+            self.row(
+                **{
+                    "Signal Stage": "MOMENTUM SELL",
+                    "Current Setup Status": "MOMENTUM SETUP",
+                    "Trade Status": "NOT ACTIVE",
+                    "Signal Score": 72,
+                }
+            ),
+            now=self.NOW,
+        )
+        pullback = decide_premium_entry(
+            self.row(
+                **{
+                    "Signal Stage": "PREPARE SELL",
+                    "Current Setup Status": "PREPARE / WATCH",
+                    "Trade Status": "NOT ACTIVE",
+                    "Signal Score": 72,
+                    "premium_entry_status": "WAIT FOR EMA8 PULLBACK",
+                }
+            ),
+            now=self.NOW,
+        )
+
+        self.assertEqual(buy_now["premium_final_decision"], "BUY NOW")
+        self.assertEqual(pullback["premium_final_decision"], "WAIT FOR PULLBACK")
+
+    def test_weak_momentum_stays_watch(self):
+        result = decide_premium_entry(
+            self.row(
+                **{
+                    "Signal Stage": "MOMENTUM BUY",
+                    "Current Setup Status": "MOMENTUM SETUP",
+                    "Trade Status": "NOT ACTIVE",
+                    "Signal Score": 36,
+                }
+            ),
+            now=self.NOW,
+        )
+
+        self.assertEqual(result["premium_final_decision"], "WATCH")
+
+    def test_market_closed_and_stale_data_block_buy_now(self):
+        closed = decide_premium_entry(
+            self.row(), now=datetime(2026, 7, 3, 15, 40, 0)
+        )
+        stale = decide_premium_entry(
+            self.row(premium_candle_time="2026-07-03 11:30:00"), now=self.NOW
+        )
+        self.assertEqual(
+            closed["premium_final_decision"], "MARKET CLOSED / REVIEW ONLY"
+        )
+        self.assertEqual(stale["premium_final_decision"], "AVOID")
+        self.assertEqual(stale["premium_data_status"], "STALE")
+
+    def test_wait_statuses_map_to_clear_final_decisions(self):
+        pullback = decide_premium_entry(
+            self.row(premium_entry_status="WAIT NEAR PREMIUM SUPPORT"), now=self.NOW
+        )
+        breakout = decide_premium_entry(
+            self.row(premium_entry_status="WAIT FOR PREMIUM BREAKOUT"), now=self.NOW
+        )
+        self.assertEqual(pullback["premium_final_decision"], "WAIT FOR PULLBACK")
+        self.assertEqual(breakout["premium_final_decision"], "WAIT FOR BREAKOUT")
 
 
 if __name__ == "__main__":
