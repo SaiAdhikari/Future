@@ -17,10 +17,18 @@ PREMIUM_DECISION_FIELDS = (
     "premium_decision_reason",
     "premium_data_status",
     "premium_data_age",
+    "signal_lifecycle_stage",
+    "signal_trade_quality",
+    "signal_momentum_phase",
+    "signal_expected_next_stage",
+    "signal_lifecycle_reason",
 )
 
 CLOSED_STATUSES = {"SL HIT", "TARGET 2 HIT", "EXPIRED", "CLOSED", "INVALIDATED"}
 EARLY_SIGNAL_MIN_SCORE = 60.0
+MID_EXTENSION_PCT = 3.0
+LATE_EXTENSION_PCT = 7.0
+PULLBACK_LIKELY_EXTENSION_PCT = 2.0
 
 
 def _text(value):
@@ -49,6 +57,20 @@ def _number(value):
     return None if pd.isna(number) else number
 
 
+def _zone(value):
+    text = _text(value).replace("–", "-").replace("—", "-")
+    if not text or text == "-":
+        return None
+    parts = [part.strip() for part in text.split("-") if part.strip()]
+    if len(parts) != 2:
+        return None
+    low = _number(parts[0])
+    high = _number(parts[1])
+    if low is None or high is None:
+        return None
+    return min(low, high), max(low, high)
+
+
 def _timestamp(value):
     parsed = pd.to_datetime(value, errors="coerce")
     return None if pd.isna(parsed) else parsed.to_pydatetime().replace(tzinfo=None)
@@ -72,6 +94,84 @@ def _market_open(now):
         now.weekday() < 5
         and _clock(MARKET_OPEN_TIME) <= now.time() <= _clock(MARKET_CLOSE_TIME)
     )
+
+
+def _premium_extension(row):
+    current = _number(row.get("premium_current"))
+    if current is None or current <= 0:
+        return 0.0
+
+    extension_values = []
+    zone = _zone(row.get("premium_ideal_entry_zone"))
+    if zone:
+        _, high = zone
+        if current > high and high > 0:
+            extension_values.append((current - high) / high * 100)
+        elif zone[0] <= current <= high:
+            extension_values.append(0.0)
+
+    ema8 = _number(row.get("premium_ema8"))
+    if ema8 and ema8 > 0 and current > ema8:
+        extension_values.append((current - ema8) / ema8 * 100)
+
+    support = _number(row.get("premium_support"))
+    if support and support > 0 and current > support:
+        extension_values.append((current - support) / support * 100)
+
+    move_from_signal = _number(row.get("Option Move From Signal %"))
+    if move_from_signal is not None:
+        extension_values.append(max(0.0, move_from_signal))
+
+    return max(extension_values) if extension_values else 0.0
+
+
+def _momentum_phase(extension_pct):
+    if extension_pct >= LATE_EXTENSION_PCT:
+        return "LATE MOMENTUM"
+    if extension_pct >= MID_EXTENSION_PCT:
+        return "MID MOMENTUM"
+    return "EARLY MOMENTUM"
+
+
+def _lifecycle_from_decision(decision, row):
+    decision = _upper(decision)
+    extension_pct = _premium_extension(row)
+    phase = _momentum_phase(extension_pct)
+
+    if decision in CLOSED_STATUSES or decision in {"CLOSED", "EXIT / INVALIDATED"}:
+        return "TARGET / SL / TIME EXIT", "LATE", phase, "NONE", "Trade lifecycle is already closed or invalidated."
+    if decision in {"OLD TRADE / DO NOT FRESH ENTER", "LATE / MISSED"}:
+        return "MOVE ALREADY EXTENDED", "LATE", "LATE MOMENTUM", "WAIT FOR NEXT PULLBACK", "Original entry is no longer fresh."
+    if decision == "AVOID":
+        return "WATCH", "LATE", phase, "NONE", "Option gate rejected this as a fresh trade."
+    if decision in {"WAIT FOR PULLBACK", "WAIT FOR BREAKOUT"}:
+        next_stage = "BUY_NOW after pullback" if decision == "WAIT FOR PULLBACK" else "BUY_NOW after breakout"
+        quality = "GOOD" if extension_pct < LATE_EXTENSION_PCT else "LATE"
+        stage = "PULLBACK_EXPECTED" if decision == "WAIT FOR PULLBACK" else "PREPARING"
+        return stage, quality, phase, next_stage, "Momentum is visible, but entry trigger is not ideal yet."
+    if decision == "BUY NOW":
+        if extension_pct >= LATE_EXTENSION_PCT:
+            return "MOVE ALREADY EXTENDED", "LATE", "LATE MOMENTUM", "WAIT FOR NEXT PULLBACK", "Premium already travelled beyond the quick RR zone."
+        if extension_pct >= PULLBACK_LIKELY_EXTENSION_PCT:
+            return "PULLBACK_EXPECTED", "GOOD", phase, "BUY_NOW after pullback", "Momentum is valid, but premium is extended; wait for a healthier pullback."
+        return "BUY_NOW", "EARLY", phase, "ACTIVE after entry", "Premium is still near the planned entry zone."
+    if "MOMENTUM" in _upper(row.get("Signal Stage")):
+        return "MOMENTUM", "GOOD", phase, "PULLBACK_EXPECTED", "Momentum is confirmed; wait for premium structure."
+    if _upper(row.get("Signal Stage")).startswith("PREPARE"):
+        return "PREPARING", "EARLY", phase, "MOMENTUM", "Momentum is beginning to build."
+    return "WATCH", "EARLY", phase, "PREPARING", "Potential opportunity only; no actionable entry yet."
+
+
+def _downgrade_late_decision(decision, row, reason):
+    decision = _upper(decision)
+    extension_pct = _premium_extension(row)
+    if decision != "BUY NOW":
+        return decision, reason
+    if extension_pct >= LATE_EXTENSION_PCT:
+        return "LATE / MISSED", "Move already extended beyond quick RR; wait for next pullback."
+    if extension_pct >= PULLBACK_LIKELY_EXTENSION_PCT:
+        return "WAIT FOR PULLBACK", "Momentum is valid, but premium is extended; wait for pullback instead of chasing."
+    return decision, reason
 
 
 def _data_state(row, now):
@@ -189,11 +289,23 @@ def decide_premium_entry(row, now=None):
         decision = "DATA UNAVAILABLE"
         reason = "Premium entry status is unavailable or unsupported."
 
+    decision, reason = _downgrade_late_decision(decision, row, reason)
+    lifecycle_stage, trade_quality, phase, expected, lifecycle_reason = _lifecycle_from_decision(
+        decision, row
+    )
+    if lifecycle_reason and lifecycle_reason not in reason:
+        reason = f"{reason} {lifecycle_reason}".strip()
+
     return {
         "premium_final_decision": decision,
         "premium_decision_reason": reason,
         "premium_data_status": data_status,
         "premium_data_age": data_age,
+        "signal_lifecycle_stage": lifecycle_stage,
+        "signal_trade_quality": trade_quality,
+        "signal_momentum_phase": phase,
+        "signal_expected_next_stage": expected,
+        "signal_lifecycle_reason": lifecycle_reason,
     }
 
 

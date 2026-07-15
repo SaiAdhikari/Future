@@ -40,49 +40,60 @@ TIMEFRAME = "5minute"
 LOOKBACK_DAYS = 30
 
 # -------------------------------------------------
-# Stocks (Top 30)
+# Stocks (NIFTY 50-style liquid large-cap universe)
 # -------------------------------------------------
 
 STOCKS = [
-    "RELIANCE",
-    "HDFCBANK",
-    "ICICIBANK",
-    "SBIN",
-    "AXISBANK",
-    "KOTAKBANK",
-
-    "TCS",
-    "INFY",
-    "HCLTECH",
-    "TECHM",
-    "WIPRO",
-
-    "LT",
-    "BHARTIARTL",
-
-    "BAJFINANCE",
-    "LICI",
-    "CDSL",
-
-    "HINDUNILVR",
-    "ITC",
-    "NESTLEIND",
-
-    "SUNPHARMA",
-    "DRREDDY",
-
-    "MARUTI",
-    "M&M",
-    "TATAMOTORS",
-
-    "ULTRACEMCO",
-    "ASIANPAINT",
-
+    "ADANIENT",
     "ADANIPORTS",
-    "POWERGRID",
+    "APOLLOHOSP",
+    "ASIANPAINT",
+    "AXISBANK",
+    "BAJAJ-AUTO",
+    "BAJFINANCE",
+    "BAJAJFINSV",
+    "BEL",
+    "BHARTIARTL",
+    "CIPLA",
+    "COALINDIA",
+    "DRREDDY",
+    "EICHERMOT",
+    "ETERNAL",
+    "GRASIM",
+    "HCLTECH",
+    "HDFCBANK",
+    "HDFCLIFE",
+    "HINDALCO",
+    "HINDUNILVR",
+    "ICICIBANK",
+    "INDIGO",
+    "INFY",
+    "ITC",
+    "JIOFIN",
+    "JSWSTEEL",
+    "KOTAKBANK",
+    "LT",
+    "M&M",
+    "MARUTI",
+    "MAXHEALTH",
+    "NESTLEIND",
     "NTPC",
-
-    "TITAN"
+    "ONGC",
+    "POWERGRID",
+    "RELIANCE",
+    "SBILIFE",
+    "SHRIRAMFIN",
+    "SBIN",
+    "SUNPHARMA",
+    "TCS",
+    "TATACONSUM",
+    "TMPV",
+    "TATASTEEL",
+    "TECHM",
+    "TITAN",
+    "TRENT",
+    "ULTRACEMCO",
+    "WIPRO",
 ]
 
 
@@ -101,8 +112,10 @@ INDEXES = {
 
 SECTORS = {
 
-    # Energy
-    "RELIANCE": "ENERGY",
+    # Oil, Gas & Power
+    "RELIANCE": "OIL & GAS",
+    "ONGC": "OIL & GAS",
+    "COALINDIA": "OIL & GAS",
     "NTPC": "POWER",
     "POWERGRID": "POWER",
 
@@ -122,36 +135,58 @@ SECTORS = {
 
     # Financial Services
     "BAJFINANCE": "FINANCIAL SERVICES",
-    "LICI": "FINANCIAL SERVICES",
-    "CDSL": "CAPITAL MARKETS",
+    "BAJAJFINSV": "FINANCIAL SERVICES",
+    "HDFCLIFE": "INSURANCE",
+    "JIOFIN": "FINANCIAL SERVICES",
+    "SBILIFE": "INSURANCE",
+    "SHRIRAMFIN": "FINANCIAL SERVICES",
 
     # FMCG
     "HINDUNILVR": "FMCG",
     "ITC": "FMCG",
     "NESTLEIND": "FMCG",
+    "TATACONSUM": "FMCG",
 
-    # Pharma
+    # Pharma / Healthcare
+    "APOLLOHOSP": "HEALTHCARE",
+    "CIPLA": "PHARMA",
     "SUNPHARMA": "PHARMA",
     "DRREDDY": "PHARMA",
+    "MAXHEALTH": "HEALTHCARE",
 
     # Auto
+    "BAJAJ-AUTO": "AUTO",
+    "EICHERMOT": "AUTO",
     "MARUTI": "AUTO",
     "M&M": "AUTO",
-    "TATAMOTORS": "AUTO",
+    "TMPV": "AUTO",
 
     # Infrastructure
     "LT": "INFRASTRUCTURE",
     "ADANIPORTS": "INFRASTRUCTURE",
 
-    # Cement
+    # Cement / Construction Materials
+    "GRASIM": "CEMENT",
     "ULTRACEMCO": "CEMENT",
 
-    # Paints
-    "ASIANPAINT": "PAINTS",
+    # Metals
+    "ADANIENT": "METALS",
+    "HINDALCO": "METALS",
+    "JSWSTEEL": "METALS",
+    "TATASTEEL": "METALS",
+
+    # Consumer / Retail
+    "ASIANPAINT": "CONSUMER DURABLES",
+    "ETERNAL": "CONSUMER SERVICES",
+    "TITAN": "CONSUMER DURABLES",
+    "TRENT": "RETAIL",
 
     # Telecom
     "BHARTIARTL": "TELECOM",
 
-    # Consumer
-    "TITAN": "CONSUMER"
+    # Capital Goods
+    "BEL": "CAPITAL GOODS",
+
+    # Aviation
+    "INDIGO": "AVIATION",
 }

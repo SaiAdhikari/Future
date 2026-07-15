@@ -35,9 +35,13 @@ CSV_COLUMNS = (
     "Section", "Rank", "Stock/Index", "Asset Type", "Sector",
     "Signal Stage", "Action", "Trade", "Option", "Premium",
     "Ideal Entry", "Stop Loss", "Target 1", "Entry Quality",
-    "RR Ideal", "Final Decision", "Reason", "Trigger", "Signal Time",
-    "Entry Time", "Movement Outlook", "Movement Alignment",
+    "Quick Target 1", "Quick Target 2", "RR Ideal", "Final Decision",
+    "Lifecycle Stage", "Trade Quality", "Expected Next Stage",
+    "Reason", "Trigger", "Signal Time", "Entry Time", "Movement Outlook",
+    "Movement Alignment",
 )
+QUICK_T1_PCT = 6.0
+QUICK_T2_PCT = 7.0
 
 
 def _now_ist(now=None):
@@ -83,6 +87,15 @@ def _number(value, default=0.0):
     except (TypeError, ValueError):
         return default
     return default if pd.isna(number) else number
+
+
+def _quick_targets(row):
+    entry = _number(_value(row, "Option Entry", "Entry", default=0), 0)
+    if entry <= 0:
+        entry = _number(_premium(row), 0)
+    if entry <= 0:
+        return "-", "-"
+    return round(entry * (1 + QUICK_T1_PCT / 100), 2), round(entry * (1 + QUICK_T2_PCT / 100), 2)
 
 
 def _timestamp(value):
@@ -567,6 +580,7 @@ def _movement_read(row):
 
 
 def _csv_record(row, section, rank="-"):
+    quick_t1, quick_t2 = _quick_targets(row)
     return {
         "Section": section, "Rank": rank,
         "Stock/Index": _value(row, "Stock"),
@@ -578,13 +592,52 @@ def _csv_record(row, section, rank="-"):
         "Stop Loss": _value(row, "Option SL", "SL"),
         "Target 1": _value(row, "Option Target 1", "Target"),
         "Entry Quality": _value(row, "premium_entry_quality"),
+        "Quick Target 1": quick_t1,
+        "Quick Target 2": quick_t2,
         "RR Ideal": _value(row, "rr_ideal"), "Final Decision": _decision(row),
+        "Lifecycle Stage": _value(row, "signal_lifecycle_stage"),
+        "Trade Quality": _value(row, "signal_trade_quality"),
+        "Expected Next Stage": _value(row, "signal_expected_next_stage"),
         "Reason": _value(row, "premium_decision_reason"),
         "Trigger": _value(row, "premium_entry_trigger", "Trade Trigger"),
         "Signal Time": _value(row, "premium_signal_time", "Signal Created Time"),
         "Entry Time": _value(row, "premium_entry_time"),
         "Movement Outlook": _value(row, "Movement Outlook"),
         "Movement Alignment": _value(row, "Movement Alignment"),
+    }
+
+
+def _csv_record_from_radar(row, section, rank="-"):
+    final_decision = _upper(_value(row, "Current Final Action", "Final Action", default="WATCH"))
+    original_decision = _upper(_value(row, "Original Final Action", default=""))
+    if final_decision.startswith("MARKET CLOSED") and original_decision:
+        final_decision = final_decision
+    option = _value(row, "Current Option", "Original Option", "Option")
+    premium = _value(row, "Current Premium", "Original Premium", "Premium")
+    ideal = _value(row, "Current Ideal Entry", "Original Ideal Entry", "Ideal Entry")
+    quick_t1 = _value(row, "Current Quick T1", "Original Quick T1", "Quick T1")
+    quick_t2 = _value(row, "Current Quick T2", "Original Quick T2", "Quick T2")
+    direction = _upper(_value(row, "Direction", default=""))
+    return {
+        "Section": section, "Rank": rank,
+        "Stock/Index": _value(row, "Stock"), "Asset Type": "STOCK",
+        "Sector": _value(row, "Sector"),
+        "Signal Stage": _value(row, "Current Signal Stage", "Original Signal Stage", "Signal Stage"),
+        "Action": direction if direction in {"BUY", "SELL"} else "-",
+        "Trade": "BUY CE" if direction == "BUY" else "BUY PE" if direction == "SELL" else "-",
+        "Option": option, "Premium": premium, "Ideal Entry": ideal,
+        "Stop Loss": "-", "Target 1": quick_t1, "Entry Quality": _value(row, "Current Trade Quality", "Trade Quality"),
+        "Quick Target 1": quick_t1, "Quick Target 2": quick_t2,
+        "RR Ideal": "-", "Final Decision": final_decision,
+        "Lifecycle Stage": _value(row, "Current Stage", "Current Stage"),
+        "Trade Quality": _value(row, "Current Trade Quality", "Trade Quality"),
+        "Expected Next Stage": _value(row, "Current Expected Next Stage", "Expected Next Stage"),
+        "Reason": _value(row, "Journey Note", "Trader Note", "Evidence"),
+        "Trigger": _value(row, "Trigger Level"),
+        "Signal Time": _value(row, "Momentum Created Time", "Signal Time"),
+        "Entry Time": "-",
+        "Movement Outlook": "-",
+        "Movement Alignment": "-",
     }
 
 
@@ -717,15 +770,17 @@ def write_intelligence_report(live_dir=LIVE_DIR, now=None, announce=True):
         write_table(
             file,
             ((rank, _value(row, "Stock"), _side(row), _decision(row),
+              _value(row, "signal_lifecycle_stage"),
+              _value(row, "signal_trade_quality"),
+              _value(row, "signal_expected_next_stage"),
               _option(row), _premium(row), _value(row, "premium_ideal_entry_zone"),
-              _value(row, "Option SL", "SL"),
-              _value(row, "Option Target 1", "Target"),
-              _value(row, "Option Target 2", "Target 2"),
+              _value(row, "Option SL", "SL"), *_quick_targets(row),
               _alignment_text(row),
               short_text(_value(row, "premium_decision_reason"), 58))
              for rank, (_, row) in enumerate(actionable.iterrows(), 1)),
-            ("Rank", "Stock/Index", "Side", "FINAL ACTION", "Option", "Premium",
-             "Ideal Entry", "SL", "T1", "T2", "Market Support", "Why"),
+            ("Rank", "Stock/Index", "Side", "FINAL ACTION", "Lifecycle",
+             "Quality", "Next Stage", "Option", "Premium", "Ideal Entry",
+             "SL", "Quick T1", "Quick T2", "Market Support", "Why"),
         )
         file.write("PRE-MOMENTUM WATCH — PREPARE BEFORE FULL MOVE\n")
         if radar.empty:
@@ -859,13 +914,17 @@ def write_intelligence_report(live_dir=LIVE_DIR, now=None, announce=True):
             file,
             ((_decision(row), _value(row, "Stock"), _value(row, "Sector"),
               _side(row), _value(row, "Signal Stage", "Signal Type"),
+              _value(row, "signal_lifecycle_stage"),
+              _value(row, "signal_trade_quality"),
+              _value(row, "signal_expected_next_stage"),
               _option(row), _premium(row), _entry_instruction(row),
               _entry_detail(row, "premium_ideal_entry_zone"),
               _entry_detail(row, "rr_ideal"), _alignment_text(row),
               short_text(_value(row, "premium_decision_reason"), 55))
              for _, row in visible_stocks.iterrows()),
-            ("FINAL ACTION", "Stock", "Sector", "Side", "Setup Stage", "Option",
-             "Premium", "Entry Instruction", "Ideal Entry", "RR", "Market Support", "Why"),
+            ("FINAL ACTION", "Stock", "Sector", "Side", "Setup Stage",
+             "Lifecycle", "Quality", "Next Stage", "Option", "Premium",
+             "Entry Instruction", "Ideal Entry", "RR", "Market Support", "Why"),
         )
 
         file.write("9. WAITLIST\n")
@@ -899,6 +958,32 @@ def write_intelligence_report(live_dir=LIVE_DIR, now=None, announce=True):
         csv_records.append(_csv_record(row, "TOP 5 ACTIONABLE IDEAS", rank=rank))
     for _, row in waitlist.iterrows():
         csv_records.append(_csv_record(row, "WAITLIST"))
+
+    timestamp_valid = (
+        options.empty
+        or options.get("Timestamp Valid", pd.Series(True, index=options.index)).fillna(False).astype(bool).all()
+    )
+    csv_fallback_valid = data_valid and timestamp_valid
+
+    # Keep INTELLIGENCE.csv machine-usable even when no final BUY NOW rows
+    # exist. These rows preserve the locked momentum signal time/action and let
+    # execution/review distinguish visible momentum from actual fresh entries.
+    if csv_fallback_valid and not radar.empty:
+        radar_priority = radar[
+            radar.get("Momentum ID", pd.Series("", index=radar.index)).astype(str).ne("")
+            | radar.get("Radar Status", pd.Series("", index=radar.index)).astype(str).str.upper().isin(
+                {"CONTINUATION BUY", "CONTINUATION SELL", "FRESH BREAKOUT", "READY TO BREAKOUT", "READY TO TRIGGER"}
+            )
+        ].head(12)
+        for rank, (_, row) in enumerate(radar_priority.iterrows(), 1):
+            csv_records.append(_csv_record_from_radar(row, "LOCKED PRE-MOMENTUM", rank=rank))
+
+    if csv_fallback_valid and not csv_records and not stock_rows.empty:
+        visible = stock_rows[
+            ~stock_rows["Signal Stage"].astype(str).str.upper().eq("AVOID")
+        ].head(10)
+        for rank, (_, row) in enumerate(visible.iterrows(), 1):
+            csv_records.append(_csv_record(row, "STOCK INTELLIGENCE", rank=rank))
     pd.DataFrame(csv_records, columns=list(CSV_COLUMNS)).to_csv(csv_file, index=False)
 
     if announce:

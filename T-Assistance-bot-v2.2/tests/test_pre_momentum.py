@@ -188,7 +188,8 @@ class PreMomentumTests(unittest.TestCase):
         self.assertEqual(second.iloc[0]["Original Final Action"], "BUY NOW")
         self.assertEqual(float(second.iloc[0]["Original Premium"]), 59.0)
         self.assertEqual(second.iloc[0]["Current Premium"], 82)
-        self.assertEqual(second.iloc[0]["Momentum Status"], "IN PROGRESS")
+        self.assertEqual(second.iloc[0]["Momentum Status"], "LATE / MISSED")
+        self.assertEqual(second.iloc[0]["Current Stage"], "MOVE ALREADY EXTENDED")
 
 
 if __name__ == "__main__":

@@ -181,6 +181,8 @@ class PremiumDecisionTests(unittest.TestCase):
         result = decide_premium_entry(self.row(), now=self.NOW)
         self.assertEqual(result["premium_final_decision"], "BUY NOW")
         self.assertEqual(result["premium_data_status"], "CURRENT")
+        self.assertEqual(result["signal_lifecycle_stage"], "BUY_NOW")
+        self.assertEqual(result["signal_trade_quality"], "EARLY")
 
     def test_lifecycle_and_eligibility_override_premium_buy_now(self):
         cases = (
@@ -238,6 +240,29 @@ class PremiumDecisionTests(unittest.TestCase):
         )
 
         self.assertEqual(result["premium_final_decision"], "WATCH")
+
+    def test_extended_buy_now_waits_for_pullback_or_marks_late(self):
+        pullback = decide_premium_entry(
+            self.row(
+                premium_current=10.6,
+                premium_ideal_entry_zone="9.8–10.0",
+                premium_ema8=10.0,
+            ),
+            now=self.NOW,
+        )
+        late = decide_premium_entry(
+            self.row(
+                premium_current=11.0,
+                premium_ideal_entry_zone="9.8–10.0",
+                premium_ema8=10.0,
+            ),
+            now=self.NOW,
+        )
+
+        self.assertEqual(pullback["premium_final_decision"], "WAIT FOR PULLBACK")
+        self.assertEqual(pullback["signal_lifecycle_stage"], "PULLBACK_EXPECTED")
+        self.assertEqual(late["premium_final_decision"], "LATE / MISSED")
+        self.assertEqual(late["signal_lifecycle_stage"], "MOVE ALREADY EXTENDED")
 
     def test_market_closed_and_stale_data_block_buy_now(self):
         closed = decide_premium_entry(

@@ -328,6 +328,34 @@ class StrategyEngineTests(unittest.TestCase):
         )
         self.assertEqual(updated[0].current_premium, 120.0)
 
+    def test_ema8_scalper_rejects_non_nifty_underlying(self):
+        config = {
+            **NIFTY_EMA8_TREND_SCALPER,
+            "underlying": "RELIANCE",
+            "spot_quote": "NSE:RELIANCE",
+            "ce": {
+                **NIFTY_EMA8_TREND_SCALPER["ce"],
+                "tradingsymbol": "RELIANCE26JUL1300CE",
+                "strike": 1300,
+            },
+            "pe": {
+                **NIFTY_EMA8_TREND_SCALPER["pe"],
+                "tradingsymbol": "RELIANCE26JUL1300PE",
+                "strike": 1300,
+            },
+            "settings": {**NIFTY_EMA8_TREND_SCALPER["settings"]},
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            results, errors = EMA8TrendScalper().run(
+                config, EMAPremiumProvider(), StrategyStateStore(Path(temp) / "state"),
+                datetime(2026, 7, 6, 9, 45),
+            )
+
+        self.assertTrue(errors)
+        self.assertEqual(results[0].action, "NO_SIGNAL")
+        self.assertEqual(results[0].status, "DATA / CONFIG FAILURE")
+        self.assertIn("dedicated to NIFTY options only", results[0].reason)
+
     def test_auto_trade_date_resolves_to_run_date(self):
         self.assertEqual(
             effective_trade_date({"trade_date": "AUTO"}, datetime(2026, 7, 7, 9, 20)),

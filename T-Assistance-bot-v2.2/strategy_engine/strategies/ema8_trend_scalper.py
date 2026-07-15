@@ -14,6 +14,10 @@ from strategy_engine.oi_tracker import update_oi_context
 
 ACTIVE_STATUSES = {"ACTIVE", "TARGET 1 HIT"}
 CLOSED_STATUSES = {"TARGET 2 HIT", "SL HIT", "INVALIDATED", "LATE / MISSED"}
+NIFTY_ONLY_ERROR = (
+    "NIFTY Option 8 EMA Trend Scalper is dedicated to NIFTY options only; "
+    "do not use it for stocks, BANKNIFTY, or any other underlying."
+)
 
 
 def ema8_frame(candles, now, timeframe_minutes=15, period=8):
@@ -64,11 +68,33 @@ def opposite_side(option_type):
 
 class EMA8TrendScalper:
     @staticmethod
+    def _validate_nifty_only(config):
+        underlying = str(config.get("underlying", "")).upper().replace(" ", "")
+        if underlying != "NIFTY":
+            raise ValueError(NIFTY_ONLY_ERROR)
+        settings = config.get("settings", {})
+        if str(settings.get("timeframe", "")).lower() != "15minute":
+            raise ValueError("NIFTY EMA8 scalper must use 15minute option premium candles.")
+        if int(settings.get("timeframe_minutes", 0)) != 15:
+            raise ValueError("NIFTY EMA8 scalper timeframe_minutes must be 15.")
+        for key, expected_type in (("ce", "CE"), ("pe", "PE")):
+            side = config.get(key, {})
+            if not side.get("enabled", False):
+                continue
+            symbol = str(side.get("tradingsymbol", "")).upper()
+            option_type = str(side.get("option_type", "")).upper()
+            if option_type != expected_type:
+                raise ValueError(f"NIFTY EMA8 {key.upper()} side must be option_type {expected_type}.")
+            if not symbol.startswith("NIFTY") or symbol.startswith("BANKNIFTY"):
+                raise ValueError(NIFTY_ONLY_ERROR)
+
+    @staticmethod
     def _validate(config, now):
         required = ("strategy_id", "strategy_name", "underlying", "trade_date", "expiry_date")
         missing = [field for field in required if not config.get(field)]
         if missing:
             raise ValueError(f"Missing strategy configuration: {', '.join(missing)}")
+        EMA8TrendScalper._validate_nifty_only(config)
         trade_date = effective_trade_date(config, now)
         if pd.Timestamp(now).date() != pd.Timestamp(trade_date).date():
             raise ValueError(

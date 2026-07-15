@@ -17,12 +17,15 @@ Edit `strategy_config.py` and verify:
 The initial NIFTY option-zone strategy is displayed as **Buyers and Sellers**.
 Both CE and PE are option-buying strategies.
 
-**NIFTY Option 8 EMA Trend Scalper** reads the configured option's completed
-15-minute premium candles. Persistent bullish OI enables CE; persistent bearish
-OI enables PE; SIDEWAYS OI disables the strategy. A green premium candle must
-close above EMA8 and, by default, the next completed candle must hold EMA8.
-The premium entry uses a fixed 15-point SL, T1 at 2R and T2 at 3R. The signal's
-original candle time and trade levels remain locked on later runs.
+**NIFTY Option 8 EMA Trend Scalper** is option-premium only. It does **not**
+calculate EMA8 on the NIFTY index. OI only selects whether CE or PE should be
+watched. The configured option's completed 15-minute premium candles are then
+used for EMA8, entry, SL, T1 and T2. Persistent bullish OI enables CE;
+persistent bearish OI enables PE; SIDEWAYS OI disables the strategy. A green
+premium candle must close above EMA8 and, by default, the next completed candle
+must hold EMA8. The premium entry uses a fixed 15-point SL, T1 at 2R and T2 at
+3R. The signal's original candle time and trade levels remain locked on later
+runs.
 
 The registry also contains **Bank Nifty 3C's**:
 
@@ -33,12 +36,19 @@ The registry also contains **Bank Nifty 3C's**:
 - PE: the mirrored red-candle rule applies. Entry is the fifth low and SL is its high.
 - The selected trade contract is the nearest-expiry ATM BANKNIFTY CE or PE.
 - Entry, SL and targets are explicitly reported as BANKNIFTY index levels.
+- Because this is an index-trigger strategy, reports mark it as
+  `INDEX TRIGGER; OPTION PREMIUM EXECUTION`. Paper/live option execution should
+  use the selected option's current premium with premium SL/targets, not the
+  BANKNIFTY index levels as option prices.
 
 **Bank Nifty 30 Mins Breakout** uses the 09:15, 09:45 and 10:15 thirty-minute
 candles. Candles two and three must remain inside the first candle's high/low.
 After 10:45, a break of the third candle high selects ATM CE; a break of its low
 selects ATM PE. The opposite third-candle level is the SL. BANKNIFTY OI momentum
 caps the plan at 1R or permits a 2R target, with the reason written in the report.
+
+**Lowest Volume Intraday Pullback** is disabled by default. It is stock-price
+research only until it is upgraded to select and manage an option-premium entry.
 
 ## Run
 

@@ -20,22 +20,22 @@ NIFTY_OPTION_ZONE_STRATEGY = {
     # Manual session inputs. Review these before running on a new trading day.
     "trade_date": "AUTO",
     "expiry_type": "WEEKLY",
-    "expiry_date": "2026-07-14",
+    "expiry_date": "2026-07-21",
     "ce": {
         "enabled": True,
-        "tradingsymbol": "NIFTY2671424400CE",
-        "strike": 24400,
+        "tradingsymbol": "NIFTY2672124000CE",
+        "strike": 24000,
         "option_type": "CE",
-        "premium_support_zones": [65, 36],
-        "premium_resistance_zones": [92, 138],
+        "premium_support_zones": [176, 198],
+        "premium_resistance_zones": [241, 301],
     },
     "pe": {
         "enabled": True,
-        "tradingsymbol": "NIFTY2671424400PE",
-        "strike": 24400,
+        "tradingsymbol": "NIFTY2672124000PE",
+        "strike": 24000,
         "option_type": "PE",
-        "premium_support_zones": [209, 246],
-        "premium_resistance_zones": [179],
+        "premium_support_zones": [51, 97, 126],
+        "premium_resistance_zones": [176, 206, 245],
     },
     "settings": {
         "timeframe": "5minute",
@@ -74,17 +74,17 @@ NIFTY_EMA8_TREND_SCALPER = {
     # Manual session inputs. Update the date, expiry and contracts before trading.
     "trade_date": "AUTO",
     "expiry_type": "WEEKLY",
-    "expiry_date": "2026-07-14",
+    "expiry_date": "2026-07-21",
     "ce": {
         "enabled": True,
-        "tradingsymbol": "NIFTY2671424200CE",
-        "strike": 24200,
+        "tradingsymbol": "NIFTY2672124000CE",
+        "strike": 24000,
         "option_type": "CE",
     },
     "pe": {
         "enabled": True,
-        "tradingsymbol": "NIFTY2671424400PE",
-        "strike": 24400,
+        "tradingsymbol": "NIFTY2672124000PE",
+        "strike": 24000,
         "option_type": "PE",
     },
     "settings": {
@@ -200,7 +200,12 @@ GAP_REVERSAL_DAY3_STRATEGY = {
 
 
 LOWEST_VOLUME_INTRADAY_PULLBACK_STRATEGY = {
-    "enabled": True,
+    # Disabled by default for paper/live option execution.
+    #
+    # This setup is stock-price based and does not produce a selected option
+    # premium entry. Keep it as research only until it is upgraded to an
+    # option-premium execution model.
+    "enabled": False,
     "priority": 85,
     "strategy_id": "LOWEST_VOLUME_INTRADAY_PULLBACK",
     "strategy_name": "Lowest Volume Intraday Pullback",
@@ -219,8 +224,53 @@ LOWEST_VOLUME_INTRADAY_PULLBACK_STRATEGY = {
 }
 
 
+TRADING_VIEW_SYSTEM_STRATEGY = {
+    "enabled": True,
+    "priority": 95,
+    "strategy_id": "TRADING_VIEW_SYSTEM",
+    "strategy_name": "Trading View System",
+    "strategy_class": "strategy_engine.strategies.trading_view_system:TradingViewSystem",
+    "underlying": "STOCKS",
+    "trade_date": "AUTO",
+    "settings": {
+        "timeframe": "5minute",
+        "timeframe_minutes": 5,
+        "lookback_days": 5,
+        "max_symbols": 30,
+        "scanner_csv": str(PROJECT_ROOT / "output" / "live" / "scanner.csv"),
+        "session_start": "09:30",
+        "session_end": "14:45",
+        # User requested Supertrend 10 / 1.5 alignment.
+        "supertrend_period": 10,
+        "supertrend_multiplier": 1.5,
+        "option_supertrend_period": 10,
+        "option_supertrend_multiplier": 1.5,
+        "rsi_length": 14,
+        "rsi_overbought": 70,
+        "rsi_oversold": 30,
+        "cmo_length": 9,
+        "volume_multiplier": 1.2,
+        "sr_lookback": 20,
+        "adx_length": 14,
+        "adx_min": 15.0,
+        "ltf_ema_length": 50,
+        "minimum_score": 7,
+        "min_candles": 60,
+        "quick_target_pct": 6.0,
+        "quick_stop_loss_pct": 5.5,
+        "max_bull_rsi_for_entry": 83.5,
+        "min_bear_rsi_for_entry": 18.0,
+        "max_option_ema8_extension_pct": 8.0,
+        "max_option_candle_range_pct": 18.0,
+        "block_extended_candles": True,
+        "show_watchlist": True,
+    },
+}
+
+
 # Future NIFTY/BANKNIFTY strategies can be added here without changing engine.py.
 STRATEGY_REGISTRY = [
+    TRADING_VIEW_SYSTEM_STRATEGY,
     NIFTY_OPTION_ZONE_STRATEGY,
     NIFTY_EMA8_TREND_SCALPER,
     BANKNIFTY_FIFTH_CANDLE_STRATEGY,

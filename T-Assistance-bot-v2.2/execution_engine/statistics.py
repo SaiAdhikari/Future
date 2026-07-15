@@ -23,7 +23,11 @@ def calculate_stats(trades):
     frame = trades.copy()
     frame["realized_pnl"] = pd.to_numeric(frame.get("realized_pnl"), errors="coerce").fillna(0.0)
     closed = frame[frame["status"].astype(str).str.upper().isin(
-        {"SL_HIT", "TARGET_1_HIT", "TARGET_2_HIT", "TIME_EXIT", "SIGNAL_INVALIDATED", "EXITED", "CLOSED"}
+        {
+            "SL_HIT", "TARGET_HIT", "TARGET1", "TARGET2", "TARGET_2_HIT",
+            "CTC_EXIT", "T1_CTC_EXIT", "TIME_EXIT",
+            "SIGNAL_INVALIDATED", "PATTERN_EXIT", "EARLY_EXIT", "EXITED", "CLOSED",
+        }
     )]
     open_ = frame[~frame.index.isin(closed.index)]
     wins = closed[closed["realized_pnl"] > 0]
@@ -50,4 +54,3 @@ def calculate_stats(trades):
         "source_pnl": frame.groupby("source")["realized_pnl"].sum().round(2).to_dict()
         if "source" in frame.columns else {},
     }
-

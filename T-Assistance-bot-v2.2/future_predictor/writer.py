@@ -32,6 +32,8 @@ STRATEGY_WATCH_STATUSES = {
 }
 MARKET_OPEN = datetime.strptime("09:15", "%H:%M").time()
 MARKET_CLOSE = datetime.strptime("15:30", "%H:%M").time()
+QUICK_T1_PCT = 6.0
+QUICK_T2_PCT = 7.0
 
 
 def _read(path):
@@ -61,6 +63,13 @@ def _number(value, default=0.0):
     except (TypeError, ValueError):
         return default
     return default if pd.isna(number) else number
+
+
+def _quick_targets(entry):
+    entry = _number(entry, 0)
+    if entry <= 0:
+        return "-", "-"
+    return round(entry * (1 + QUICK_T1_PCT / 100), 2), round(entry * (1 + QUICK_T2_PCT / 100), 2)
 
 
 def _timestamp(value):
@@ -139,7 +148,10 @@ def _decision_bucket(action, status=""):
         return "ENTER NOW"
     if action in WAIT_ACTIONS or "WAIT" in action or "READY" in action:
         return "READY / WAIT FOR TRIGGER"
-    if "LATE" in action or "OLD" in action or "EXPIRED" in action or "CLOSED" in action:
+    if (
+        "LATE" in action or "OLD" in action or "EXPIRED" in action
+        or "CLOSED" in action or "MOVE ALREADY EXTENDED" in action
+    ):
         return "EXPIRED / OLD / MISSED"
     if "AVOID" in action or "DATA" in action:
         return "AVOID"
@@ -191,6 +203,9 @@ def _market_rows(movement):
             "Side": side,
             "Decision": decision,
             "Bucket": bucket,
+            "Lifecycle": "PREPARING" if bucket != "WATCH" else "WATCH",
+            "Quality": "GOOD" if bucket != "WATCH" else "EARLY",
+            "Next Stage": "BUY_NOW after premium trigger" if bucket != "WATCH" else "PREPARING",
             "Option": "-",
             "Premium": "-",
             "Trigger": "-",
@@ -220,19 +235,24 @@ def _option_rows(options, now):
         elif action in ACTION_NOW and not _market_open(now):
             action = "MARKET CLOSED / REVIEW"
             status = "REVIEW ONLY"
+        premium = _value(row, "premium_current", "LTP")
+        quick_t1, quick_t2 = _quick_targets(_value(row, "Option Entry", "Entry", default=premium))
         rows.append({
             "Source": "OPTION SIGNAL",
             "Name": _value(row, "Stock"),
             "Side": _side_from_action(_value(row, "Action", "Stock Action"), _value(row, "CE/PE", "Option Type")),
             "Decision": action,
             "Bucket": _decision_bucket(action, status),
+            "Lifecycle": _value(row, "signal_lifecycle_stage", default="-"),
+            "Quality": _value(row, "signal_trade_quality", default="-"),
+            "Next Stage": _value(row, "signal_expected_next_stage", default="-"),
             "Option": _value(row, "Option Symbol", "Suggested Option"),
-            "Premium": _value(row, "premium_current", "LTP"),
+            "Premium": premium,
             "Trigger": _value(row, "premium_entry_status", "premium_entry_trigger"),
             "Entry": _value(row, "premium_ideal_entry_zone", "Option Entry", "Entry"),
             "SL": _value(row, "Option SL", "SL"),
-            "T1": _value(row, "Option Target 1", "Target"),
-            "T2": _value(row, "Option Target 2", "Target 2"),
+            "T1": quick_t1,
+            "T2": quick_t2,
             "Signal Time": signal_time,
             "Status": status or _value(row, "Current Setup Status"),
             "Reason": _value(row, "premium_decision_reason", "Reason"),
@@ -246,7 +266,7 @@ def _pre_momentum_rows(radar, option_lookup, now):
         stock = _upper(_value(row, "Stock", default=""))
         option = _value(row, "Original Option", "Option")
         option_row = option_lookup.get(_upper(option), option_lookup.get(stock, {}))
-        action = _value(row, "Original Final Action", "Final Action")
+        action = _value(row, "Current Final Action", "Final Action", "Original Final Action")
         status = _value(row, "Momentum Status", "Radar Status")
         if _entry_action(action) and not _market_open(now):
             action = "MARKET CLOSED / REVIEW"
@@ -257,13 +277,16 @@ def _pre_momentum_rows(radar, option_lookup, now):
             "Side": "CE / BULLISH" if _upper(_value(row, "Direction")) == "BUY" else "PE / BEARISH",
             "Decision": action,
             "Bucket": _decision_bucket(action, status),
+            "Lifecycle": _value(row, "Current Stage", "Original Current Stage", default="-"),
+            "Quality": _value(row, "Current Trade Quality", "Original Trade Quality", default="-"),
+            "Next Stage": _value(row, "Current Expected Next Stage", "Original Expected Next Stage", default="-"),
             "Option": option,
             "Premium": _value(row, "Current Premium", "Premium"),
-            "Trigger": _value(row, "Original Radar Status", "Radar Status"),
+            "Trigger": _value(row, "Current Stage", "Original Radar Status", "Radar Status"),
             "Entry": _value(row, "Original Ideal Entry", "Ideal Entry"),
             "SL": _value(option_row, "Option SL", "SL"),
-            "T1": _value(option_row, "Option Target 1", "Target"),
-            "T2": _value(option_row, "Option Target 2", "Target 2"),
+            "T1": _value(row, "Current Quick T1", "Quick T1", default=_value(option_row, "Option Target 1", "Target")),
+            "T2": _value(row, "Current Quick T2", "Quick T2", default=_value(option_row, "Option Target 2", "Target 2")),
             "Signal Time": _value(row, "Momentum Created Time", "Signal Time"),
             "Status": status,
             "Reason": _value(row, "Journey Note", "Trader Note", "Evidence"),
@@ -294,6 +317,9 @@ def _strategy_rows(strategies, now):
             "Side": _side_from_action("BUY", _value(row, "Option Type")),
             "Decision": action,
             "Bucket": bucket,
+            "Lifecycle": "ACTIVE" if bucket == "IN PROGRESS" else "PREPARING",
+            "Quality": "GOOD",
+            "Next Stage": "TARGET / SL / TIME EXIT" if bucket == "IN PROGRESS" else "BUY_NOW after trigger",
             "Option": _value(row, "Option"),
             "Premium": _value(row, "Current Premium"),
             "Trigger": _value(row, "Zone"),
@@ -324,6 +350,8 @@ def _table_rows(rows):
     for row in rows:
         yield (
             row["Source"], row["Name"], row["Side"], row["Decision"],
+            row.get("Lifecycle", "-"), row.get("Quality", "-"),
+            row.get("Next Stage", "-"),
             row["Option"], row["Premium"], row["Trigger"], row["Entry"],
             row["SL"], row["T1"], row["T2"], row["Signal Time"],
             row["Status"], short_text(row["Reason"], 58),
@@ -377,8 +405,9 @@ def write_predictor_report(live_dir=LIVE_DIR, now=None):
             write_table(
                 file,
                 _table_rows(section_rows[:18]),
-                ("Source", "Stock/Index/Strategy", "Side", "Decision", "Option",
-                 "Premium", "Trigger", "Entry/Zone", "SL", "T1", "T2",
-                 "Signal Time", "Status", "Reason"),
+                ("Source", "Stock/Index/Strategy", "Side", "Decision",
+                 "Lifecycle", "Quality", "Next Stage", "Option", "Premium", "Trigger",
+                 "Entry/Zone", "SL", "T1", "T2", "Signal Time", "Status",
+                 "Reason"),
             )
     return text_file, csv_file

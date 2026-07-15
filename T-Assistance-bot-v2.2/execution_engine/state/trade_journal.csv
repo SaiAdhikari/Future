@@ -1,1 +1,1 @@
-timestamp,event,execution_id,underlying,option_symbol,status,message
+timestamp,event,execution_id,underlying,option_symbol,status,signal_time,entry_time,delay_seconds,exit_time,exit_reason,duration,message

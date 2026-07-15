@@ -18,9 +18,14 @@ from pre_momentum.config import (
     FRESH_BREAKOUT_PRESSURE_SCORE,
     HISTORY_DIR,
     HISTORY_LOOKBACK_RUNS,
+    LATE_MOMENTUM_EXTENSION_PERCENT,
     LATE_DISTANCE_PERCENT,
     LIVE_DIR,
     LOCKED_MOMENTUM_FILE,
+    MID_MOMENTUM_EXTENSION_PERCENT,
+    PULLBACK_LIKELY_EXTENSION_PERCENT,
+    QUICK_SCALP_TARGET_1_PERCENT,
+    QUICK_SCALP_TARGET_2_PERCENT,
     READY_PRESSURE_SCORE,
     RETEST_DISTANCE_PERCENT,
     TEXT_FILE,
@@ -32,7 +37,9 @@ CSV_COLUMNS = (
     "Stock", "Sector", "Direction", "Radar Status", "Final Action",
     "Signal Stage", "Option", "Premium", "Ideal Entry", "Pressure Score",
     "Evidence", "Trigger Level", "Distance %", "Signal Time",
-    "Last Updated Time", "Trader Note",
+    "Last Updated Time", "Current Stage", "Momentum Phase", "Trade Quality",
+    "Expected Next Stage", "Lifecycle Reason", "Quick T1", "Quick T2",
+    "Trader Note",
 )
 LOCKED_COLUMNS = (
     "Momentum ID", "Stock", "Sector", "Direction",
@@ -40,10 +47,16 @@ LOCKED_COLUMNS = (
     "Original Option", "Original Premium", "Original Ideal Entry",
     "Momentum Created Time", "Trigger Level", "Original Distance %",
     "Original Pressure Score", "Original Evidence", "Original Trader Note",
+    "Original Current Stage", "Original Momentum Phase",
+    "Original Trade Quality", "Original Expected Next Stage",
+    "Original Lifecycle Reason", "Original Quick T1", "Original Quick T2",
     "Current Radar Status", "Current Final Action", "Current Signal Stage",
     "Current Option", "Current Premium", "Current Ideal Entry",
-    "Current Pressure Score", "Current Distance %", "Momentum Status",
-    "Journey Note", "Last Updated Time",
+    "Current Pressure Score", "Current Distance %", "Current Stage",
+    "Current Momentum Phase", "Current Trade Quality",
+    "Current Expected Next Stage", "Current Lifecycle Reason",
+    "Current Quick T1", "Current Quick T2", "Momentum Status", "Journey Note",
+    "Last Updated Time",
 )
 
 ACTIONABLE_PREMIUM = {"BUY NOW", "WAIT FOR PULLBACK", "WAIT FOR BREAKOUT"}
@@ -78,6 +91,20 @@ def _number(value, default=0.0):
     except (TypeError, ValueError):
         return default
     return default if pd.isna(number) else number
+
+
+def _zone(value):
+    text = str(value or "").strip().replace("–", "-").replace("—", "-")
+    if not text or text == "-":
+        return None
+    parts = [part.strip() for part in text.split("-") if part.strip()]
+    if len(parts) != 2:
+        return None
+    low = _number(parts[0], None)
+    high = _number(parts[1], None)
+    if low is None or high is None:
+        return None
+    return min(low, high), max(low, high)
 
 
 def _upper(value):
@@ -224,6 +251,93 @@ def _final_action(option_row, radar_status):
     return "WATCH"
 
 
+def _quick_targets(premium):
+    premium = _number(premium, 0)
+    if premium <= 0:
+        return "-", "-"
+    return (
+        round(premium * (1 + QUICK_SCALP_TARGET_1_PERCENT / 100), 2),
+        round(premium * (1 + QUICK_SCALP_TARGET_2_PERCENT / 100), 2),
+    )
+
+
+def _premium_extension(option_row, premium, ideal):
+    current = _number(premium, 0)
+    if current <= 0:
+        return 0.0
+    extensions = []
+    zone = _zone(ideal)
+    if zone:
+        _, high = zone
+        if current > high and high > 0:
+            extensions.append((current - high) / high * 100)
+        elif zone[0] <= current <= high:
+            extensions.append(0.0)
+    ema8 = _number(_value(option_row or {}, "premium_ema8", default=0), 0)
+    if ema8 > 0 and current > ema8:
+        extensions.append((current - ema8) / ema8 * 100)
+    support = _number(_value(option_row or {}, "premium_support", default=0), 0)
+    if support > 0 and current > support:
+        extensions.append((current - support) / support * 100)
+    move = _number(_value(option_row or {}, "Option Move From Signal %", default=0), 0)
+    if move > 0:
+        extensions.append(move)
+    return max(extensions) if extensions else 0.0
+
+
+def _momentum_phase(extension):
+    if extension >= LATE_MOMENTUM_EXTENSION_PERCENT:
+        return "LATE MOMENTUM"
+    if extension >= MID_MOMENTUM_EXTENSION_PERCENT:
+        return "MID MOMENTUM"
+    return "EARLY MOMENTUM"
+
+
+def _lifecycle(status, final_action, option_row, premium, ideal):
+    action = _upper(final_action)
+    radar = _upper(status)
+    extension = _premium_extension(option_row, premium, ideal)
+    phase = _momentum_phase(extension)
+
+    if action in {"CLOSED", "SL HIT", "TARGET 1 HIT", "TARGET 2 HIT"}:
+        return "TARGET / SL / TIME EXIT", "LATE", phase, "NONE", "Trade is already terminal."
+    if action in LATE_PREMIUM or radar == "LATE / CHASING":
+        return "MOVE ALREADY EXTENDED", "LATE", "LATE MOMENTUM", "WAIT FOR NEXT PULLBACK", "Entry is no longer fresh."
+    if action == "AVOID" or radar == "BLOCKED BY OPTION GATE":
+        return "WATCH", "LATE", phase, "NONE", "Option gate blocks fresh entry."
+    if action == "BUY NOW":
+        if extension >= LATE_MOMENTUM_EXTENSION_PERCENT:
+            return "MOVE ALREADY EXTENDED", "LATE", "LATE MOMENTUM", "WAIT FOR NEXT PULLBACK", "Premium already travelled beyond the 6–7% scalp zone."
+        if extension >= PULLBACK_LIKELY_EXTENSION_PERCENT:
+            return "PULLBACK_EXPECTED", "GOOD", phase, "BUY_NOW after pullback", "Momentum is valid, but premium is extended; avoid chasing."
+        return "BUY_NOW", "EARLY", phase, "ACTIVE after entry", "Premium is near the planned entry area."
+    if action in {"WAIT FOR PULLBACK", "WAIT FOR RETEST"} or "PULLBACK" in action:
+        return "PULLBACK_EXPECTED", "GOOD", phase, "PULLBACK_ACTIVE", "Wait for premium to retrace into the ideal entry zone."
+    if action == "WAIT FOR BREAKOUT":
+        return "PREPARING", "GOOD", phase, "BUY_NOW after breakout", "Wait for premium to break resistance/trigger."
+    if radar in {"READY TO BREAKOUT", "READY TO TRIGGER"}:
+        return "PREPARING", "EARLY", phase, "MOMENTUM", "Momentum is building; final entry is not mature yet."
+    if radar == "BUILDING":
+        return "PREPARING", "EARLY", phase, "MOMENTUM", "Potential move is forming."
+    if "MOMENTUM" in radar:
+        return "MOMENTUM", "GOOD", phase, "PULLBACK_EXPECTED", "Move has started; wait for entry structure."
+    return "WATCH", "EARLY", phase, "PREPARING", "No actionable entry yet."
+
+
+def _timing_adjusted_action(final_action, lifecycle_stage):
+    action = _upper(final_action)
+    stage = _upper(lifecycle_stage)
+    if action == "BUY NOW" and stage == "PULLBACK_EXPECTED":
+        return "WAIT FOR PULLBACK"
+    if action == "BUY NOW" and stage == "MOVE ALREADY EXTENDED":
+        return "MOVE ALREADY EXTENDED"
+    if action.startswith("CONTINUATION") and stage == "MOVE ALREADY EXTENDED":
+        return "MOVE ALREADY EXTENDED"
+    if action.startswith("CONTINUATION") and stage == "PULLBACK_EXPECTED":
+        return "WAIT FOR PULLBACK"
+    return final_action
+
+
 def _near_premium_entry(option_row):
     if not option_row:
         return False
@@ -250,6 +364,12 @@ def _radar_status(row, option_row, pressure, distance):
     premium_status = _upper(_value(option_row or {}, "premium_entry_status", default=""))
     setup_status = _upper(_value(option_row or {}, "Current Setup Status", default=""))
 
+    if (
+        ("OLD TRADE" in setup_status or premium_decision == "OLD TRADE / DO NOT FRESH ENTER")
+        and pressure >= CONTINUATION_PRESSURE_SCORE
+        and _near_premium_entry(option_row)
+    ):
+        return _continuation_status(direction)
     if "OLD TRADE" in setup_status or premium_decision == "OLD TRADE / DO NOT FRESH ENTER":
         return "LATE / CHASING"
     if (
@@ -311,8 +431,19 @@ def _record(row, history, option_row):
     option = _value(option_row or {}, "Option Symbol", "Suggested Option", default="-")
     premium = _value(option_row or {}, "premium_current", "LTP", default="-")
     ideal = _value(option_row or {}, "premium_ideal_entry_zone", default="-")
+    lifecycle_stage, trade_quality, phase, next_stage, lifecycle_reason = _lifecycle(
+        status, final_action, option_row, premium, ideal
+    )
+    final_action = _timing_adjusted_action(final_action, lifecycle_stage)
+    quick_t1, quick_t2 = _quick_targets(premium)
     note = _value(option_row or {}, "premium_decision_reason", default="")
-    if status.startswith("CONTINUATION"):
+    if final_action == "MOVE ALREADY EXTENDED":
+        note = "Move already covered the quick 6–7% zone. Wait for next pullback/re-entry."
+    elif final_action == "WAIT FOR PULLBACK" and lifecycle_stage == "PULLBACK_EXPECTED":
+        note = "Momentum exists, but premium is extended. Wait for pullback before entry."
+    if status.startswith("CONTINUATION") and final_action not in {
+        "MOVE ALREADY EXTENDED", "WAIT FOR PULLBACK",
+    }:
         note = (
             "Ideal first entry was missed, but pressure is still strong and "
             "premium remains near a valid continuation zone. Treat as active "
@@ -343,6 +474,13 @@ def _record(row, history, option_row):
         "Distance %": round(distance, 2) if distance != 99.0 else "-",
         "Signal Time": _value(row, "Signal Created Time"),
         "Last Updated Time": _value(row, "Last Updated Time"),
+        "Current Stage": lifecycle_stage,
+        "Momentum Phase": phase,
+        "Trade Quality": trade_quality,
+        "Expected Next Stage": next_stage,
+        "Lifecycle Reason": lifecycle_reason,
+        "Quick T1": quick_t1,
+        "Quick T2": quick_t2,
         "Trader Note": note,
     }
 
@@ -382,12 +520,14 @@ def _journey_status(current_radar, current_action, original_radar):
     original = _upper(original_radar)
     if action in {"CLOSED", "SL HIT", "TARGET 1 HIT", "TARGET 2 HIT"}:
         return action
+    if action == "MOVE ALREADY EXTENDED":
+        return "LATE / MISSED"
+    if action in LATE_PREMIUM or radar == "LATE / CHASING":
+        return "LATE / MISSED"
     if original.startswith("CONTINUATION") or original in {"BUY NOW", "FRESH BREAKOUT"}:
         return "IN PROGRESS"
     if radar in TERMINAL_RADAR:
         return "BLOCKED NOW"
-    if action in LATE_PREMIUM or radar == "LATE / CHASING":
-        return "LATE / MISSED"
     if original in {"READY TO BREAKOUT", "READY TO TRIGGER", "WAIT FOR RETEST"}:
         return "WAITING FOR TRIGGER"
     if original == "BUILDING":
@@ -397,14 +537,14 @@ def _journey_status(current_radar, current_action, original_radar):
 
 def _journey_note(current_radar, current_action, original_action):
     status = _journey_status(current_radar, current_action, original_action)
+    if status == "LATE / MISSED":
+        return "Original opportunity is no longer fresh; wait for next pullback/re-entry."
     if _upper(original_action).startswith("CONTINUATION"):
         return "Continuation momentum is locked; monitor option premium to target/SL, not fresh scanner relabels."
     if status == "IN PROGRESS":
         return "Original momentum signal is locked; monitor option premium journey."
     if status == "WAITING FOR TRIGGER":
         return "Original preparation signal is locked; wait for premium trigger."
-    if status == "LATE / MISSED":
-        return "Original opportunity is no longer fresh; do not rewrite old signal."
     if status == "BLOCKED NOW":
         return "Momentum existed, but current option gate is blocking fresh entry."
     return "Momentum event is locked; current row only updates status."
@@ -428,6 +568,13 @@ def _locked_from_row(row):
         "Original Pressure Score": _value(row, "Pressure Score"),
         "Original Evidence": _value(row, "Evidence"),
         "Original Trader Note": _value(row, "Trader Note"),
+        "Original Current Stage": _value(row, "Current Stage"),
+        "Original Momentum Phase": _value(row, "Momentum Phase"),
+        "Original Trade Quality": _value(row, "Trade Quality"),
+        "Original Expected Next Stage": _value(row, "Expected Next Stage"),
+        "Original Lifecycle Reason": _value(row, "Lifecycle Reason"),
+        "Original Quick T1": _value(row, "Quick T1"),
+        "Original Quick T2": _value(row, "Quick T2"),
         "Current Radar Status": _value(row, "Radar Status"),
         "Current Final Action": _value(row, "Final Action"),
         "Current Signal Stage": _value(row, "Signal Stage"),
@@ -436,6 +583,13 @@ def _locked_from_row(row):
         "Current Ideal Entry": _value(row, "Ideal Entry"),
         "Current Pressure Score": _value(row, "Pressure Score"),
         "Current Distance %": _value(row, "Distance %"),
+        "Current Stage": _value(row, "Current Stage"),
+        "Current Momentum Phase": _value(row, "Momentum Phase"),
+        "Current Trade Quality": _value(row, "Trade Quality"),
+        "Current Expected Next Stage": _value(row, "Expected Next Stage"),
+        "Current Lifecycle Reason": _value(row, "Lifecycle Reason"),
+        "Current Quick T1": _value(row, "Quick T1"),
+        "Current Quick T2": _value(row, "Quick T2"),
         "Momentum Status": _journey_status(
             _value(row, "Radar Status"), _value(row, "Final Action"),
             _value(row, "Radar Status"),
@@ -458,6 +612,13 @@ def _update_locked_record(locked_row, current_row):
     locked["Current Ideal Entry"] = _value(current_row, "Ideal Entry")
     locked["Current Pressure Score"] = _value(current_row, "Pressure Score")
     locked["Current Distance %"] = _value(current_row, "Distance %")
+    locked["Current Stage"] = _value(current_row, "Current Stage")
+    locked["Current Momentum Phase"] = _value(current_row, "Momentum Phase")
+    locked["Current Trade Quality"] = _value(current_row, "Trade Quality")
+    locked["Current Expected Next Stage"] = _value(current_row, "Expected Next Stage")
+    locked["Current Lifecycle Reason"] = _value(current_row, "Lifecycle Reason")
+    locked["Current Quick T1"] = _value(current_row, "Quick T1")
+    locked["Current Quick T2"] = _value(current_row, "Quick T2")
     locked["Momentum Status"] = _journey_status(
         locked["Current Radar Status"],
         locked["Current Final Action"],
@@ -558,13 +719,20 @@ def _table_rows(frame):
     for _, row in frame.iterrows():
         yield (
             row["Stock"], row["Sector"], row["Direction"],
+            _value(row, "Current Stage", "Original Current Stage"),
+            _value(row, "Trade Quality", "Original Trade Quality"),
+            _value(row, "Momentum Phase", "Original Momentum Phase"),
             _value(row, "Original Radar Status", "Radar Status"),
             _value(row, "Original Final Action", "Final Action"),
+            _value(row, "Current Final Action", "Final Action"),
+            _value(row, "Expected Next Stage", "Current Expected Next Stage"),
             _value(row, "Momentum Created Time", "Signal Time"),
             _value(row, "Original Option", "Option"),
             _value(row, "Original Premium", "Premium"),
             _value(row, "Original Ideal Entry", "Ideal Entry"),
             _value(row, "Current Premium", "Premium"),
+            _value(row, "Quick T1", "Current Quick T1"),
+            _value(row, "Quick T2", "Current Quick T2"),
             _value(row, "Momentum Status", default="WATCH"),
             short_text(_value(row, "Journey Note", "Trader Note"), 54),
         )
@@ -597,9 +765,11 @@ def write_pre_momentum_report(live_dir=LIVE_DIR, history_dir=HISTORY_DIR):
             file,
             _table_rows(locked.head(18)),
             (
-                "Stock", "Sector", "Side", "Original Radar", "Original Action",
-                "Signal Time", "Option", "Orig Premium", "Orig Entry",
-                "Current Premium", "Status", "Journey",
+                "Stock", "Sector", "Side", "Current Stage", "Quality",
+                "Momentum Phase", "Original Radar", "Original Action",
+                "Current Action", "Next Stage", "Signal Time", "Option",
+                "Orig Premium", "Orig Entry", "Current Premium", "Quick T1",
+                "Quick T2", "Status", "Journey",
             ),
         )
 
@@ -615,9 +785,11 @@ def write_pre_momentum_report(live_dir=LIVE_DIR, history_dir=HISTORY_DIR):
             file,
             _table_rows(ready.head(12)),
             (
-                "Stock", "Sector", "Side", "Original Radar", "Original Action",
-                "Signal Time", "Option", "Orig Premium", "Orig Entry",
-                "Current Premium", "Status", "Journey",
+                "Stock", "Sector", "Side", "Current Stage", "Quality",
+                "Momentum Phase", "Original Radar", "Original Action",
+                "Current Action", "Next Stage", "Signal Time", "Option",
+                "Orig Premium", "Orig Entry", "Current Premium", "Quick T1",
+                "Quick T2", "Status", "Journey",
             ),
         )
 
@@ -631,9 +803,11 @@ def write_pre_momentum_report(live_dir=LIVE_DIR, history_dir=HISTORY_DIR):
             file,
             _table_rows(progress.head(12)),
             (
-                "Stock", "Sector", "Side", "Original Radar", "Original Action",
-                "Signal Time", "Option", "Orig Premium", "Orig Entry",
-                "Current Premium", "Status", "Journey",
+                "Stock", "Sector", "Side", "Current Stage", "Quality",
+                "Momentum Phase", "Original Radar", "Original Action",
+                "Current Action", "Next Stage", "Signal Time", "Option",
+                "Orig Premium", "Orig Entry", "Current Premium", "Quick T1",
+                "Quick T2", "Status", "Journey",
             ),
         )
 
@@ -645,9 +819,11 @@ def write_pre_momentum_report(live_dir=LIVE_DIR, history_dir=HISTORY_DIR):
             file,
             _table_rows(blocked.head(12)),
             (
-                "Stock", "Sector", "Side", "Original Radar", "Original Action",
-                "Signal Time", "Option", "Orig Premium", "Orig Entry",
-                "Current Premium", "Status", "Journey",
+                "Stock", "Sector", "Side", "Current Stage", "Quality",
+                "Momentum Phase", "Original Radar", "Original Action",
+                "Current Action", "Next Stage", "Signal Time", "Option",
+                "Orig Premium", "Orig Entry", "Current Premium", "Quick T1",
+                "Quick T2", "Status", "Journey",
             ),
         )
 
@@ -659,9 +835,11 @@ def write_pre_momentum_report(live_dir=LIVE_DIR, history_dir=HISTORY_DIR):
             file,
             _table_rows(late.head(12)),
             (
-                "Stock", "Sector", "Side", "Original Radar", "Original Action",
-                "Signal Time", "Option", "Orig Premium", "Orig Entry",
-                "Current Premium", "Status", "Journey",
+                "Stock", "Sector", "Side", "Current Stage", "Quality",
+                "Momentum Phase", "Original Radar", "Original Action",
+                "Current Action", "Next Stage", "Signal Time", "Option",
+                "Orig Premium", "Orig Entry", "Current Premium", "Quick T1",
+                "Quick T2", "Status", "Journey",
             ),
         )
     return text_file, csv_file

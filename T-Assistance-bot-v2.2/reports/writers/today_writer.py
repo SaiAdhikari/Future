@@ -90,6 +90,8 @@ CLOSED_TRADE_STATUSES = {
     "SL HIT", "TARGET 2 HIT", "EXPIRED", "CLOSED",
     "INVALIDATED", "EXIT / INVALIDATED",
 }
+QUICK_T1_PCT = 6.0
+QUICK_T2_PCT = 7.0
 
 
 def _decision(row):
@@ -144,6 +146,16 @@ def _is_actionable_option(row):
 
 def _trade_status(row):
     return str(_value(row, "Status", "Trade Status", "Lifecycle Status", default="-")).upper()
+
+
+def _quick_targets(row):
+    try:
+        entry = float(_value(row, "Option Entry", "Entry", "premium_current", "LTP", default=0))
+    except (TypeError, ValueError):
+        entry = 0.0
+    if entry <= 0:
+        return "-", "-"
+    return round(entry * (1 + QUICK_T1_PCT / 100), 2), round(entry * (1 + QUICK_T2_PCT / 100), 2)
 
 
 def _sector_rows(scanner):
@@ -272,13 +284,19 @@ def write_today():
                     (
                         _value(row, "Stock"), _value(row, "Sector"),
                         _value(row, "Direction"),
+                        _value(row, "Current Stage", "Original Current Stage"),
+                        _value(row, "Trade Quality", "Original Trade Quality"),
+                        _value(row, "Expected Next Stage", "Original Expected Next Stage"),
                         _value(row, "Original Radar Status", "Radar Status"),
                         _value(row, "Original Final Action", "Final Action"),
+                        _value(row, "Current Final Action", "Final Action"),
                         _value(row, "Momentum Created Time", "Signal Time"),
                         _value(row, "Original Option", "Option"),
                         _value(row, "Original Premium", "Premium"),
                         _value(row, "Original Ideal Entry", "Ideal Entry"),
                         _value(row, "Current Premium", "Premium"),
+                        _value(row, "Current Quick T1", "Quick T1"),
+                        _value(row, "Current Quick T2", "Quick T2"),
                         _value(row, "Momentum Status", default="WATCH"),
                         short_text(_value(row, "Journey Note", "Trader Note", "Evidence"), 58),
                     )
@@ -287,9 +305,10 @@ def write_today():
             file,
             radar_rows,
             (
-                "Stock", "Sector", "Side", "Original Momentum", "Original Action",
+                "Stock", "Sector", "Side", "Lifecycle", "Quality", "Next Stage",
+                "Original Momentum", "Original Action", "Current Action",
                 "Signal Time", "Option", "Orig Premium", "Orig Entry",
-                "Current Premium", "Status", "Journey",
+                "Current Premium", "Quick T1", "Quick T2", "Status", "Journey",
             ),
         )
 
@@ -300,18 +319,22 @@ def write_today():
             for _, row in options.iterrows():
                 if not _is_actionable_option(row):
                     continue
+                quick_t1, quick_t2 = _quick_targets(row)
                 ready_rows.append(
                     (
                         _value(row, "Stock"), _direction(row),
                         _value(row, "Signal Stage", "Signal Type"),
+                        _value(row, "signal_lifecycle_stage"),
+                        _value(row, "signal_trade_quality"),
+                        _value(row, "signal_expected_next_stage"),
                         _decision(row), _value(row, "Option Symbol", "Suggested Option"),
                         _value(row, "premium_current", "LTP"),
                         _entry_instruction(row),
                         _value(row, "premium_ideal_entry_zone"),
                         _value(row, "Option Entry", "Entry"),
                         _value(row, "Option SL", "SL"),
-                        _value(row, "Option Target 1", "Target"),
-                        _value(row, "Option Target 2", "Target 2"),
+                        quick_t1,
+                        quick_t2,
                         _entry_quality(row),
                         short_text(_value(row, "premium_decision_reason", "Reason"), 58),
                     )
@@ -319,9 +342,10 @@ def write_today():
         write_table(
             file, ready_rows,
             (
-                "Stock/Index", "Side", "Stage", "Final Action", "Option",
-                "Premium", "Entry Instruction", "Ideal Entry", "Entry",
-                "SL", "T1", "T2", "Quality", "Why",
+                "Stock/Index", "Side", "Stage", "Lifecycle", "Quality",
+                "Next Stage", "Final Action", "Option", "Premium",
+                "Entry Instruction", "Ideal Entry", "Entry", "SL",
+                "Quick T1", "Quick T2", "Entry Quality", "Why",
             ),
         )
 

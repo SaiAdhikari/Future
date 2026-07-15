@@ -1,0 +1,40 @@
+{
+  "positions": [
+    {
+      "capital_blocked": 23919.24,
+      "current_premium": 41.8,
+      "delay_seconds": 201,
+      "duration": "",
+      "entry_price": 42.41,
+      "entry_time": "2026-07-15 12:56:57",
+      "execution_id": "EXEC_255093451080",
+      "exit_price": "",
+      "exit_reason": "",
+      "exit_time": "",
+      "high_since_entry": 45.3,
+      "last_checked_candle_time": "2026-07-15 13:00:00",
+      "lifecycle_status": "BREAKEVEN",
+      "low_since_entry": 42.35,
+      "market_data_source": "ZERODHA_COMPLETED_5M_CANDLES",
+      "option_symbol": "TECHM26JUL1484PE",
+      "option_type": "PE",
+      "quantity": 564,
+      "realized_pnl": 0.0,
+      "reason": "Strategy execution basis: option premium entry. TradingView confluence 12 (bull=3, bear=12); underlying Supertrend red; fresh Supertrend bear flip; CMO negative -53.5; strong bearish CMO; below EMA trend filter; RSI=43.5, CMO=-53.5, ADX=19.6, Vol=3.94x; PE option premium Supertrend is green; option premium pattern confirms: Bullish Engulfing. TradingView batch rank=189.74; eligible for one-best-per-candle selection. Selected as best TradingView candidate for this candle batch.; Pattern THREE WHITE SOLDIERS on 2026-07-15 12:51:57: Three consecutive bullish premium candles confirm active momentum.",
+      "remaining_quantity": 564,
+      "result": "OPEN",
+      "signal_id": "TRADING_VIEW_SYSTEM_TECHM_PE_2026-07-15 12:50:00",
+      "signal_received_time": "2026-07-15 12:53:36",
+      "signal_time": "2026-07-15 12:50:00",
+      "source": "TRADING_VIEW_SYSTEM",
+      "status": "BREAKEVEN",
+      "stop_loss": 42.41,
+      "strategy_name": "Trading View System",
+      "target_1": 46.84,
+      "target_1_booked": false,
+      "target_2": 49.05,
+      "underlying": "TECHM",
+      "unrealized_pnl": -344.04
+    }
+  ]
+}

@@ -23,7 +23,7 @@ FAILURE_STATUSES = {
 CSV_COLUMNS = (
     "Strategy ID", "Strategy Key", "Strategy Name", "Priority", "Generated At",
     "Underlying", "Option Type", "Option", "Strike", "Expiry Date", "Timeframe",
-    "Signal Stage", "Level Basis", "Status", "Action", "Signal Time",
+    "Signal Stage", "Level Basis", "Execution Basis", "Status", "Action", "Signal Time",
     "Trigger Candle Time", "Last Updated Time", "Current Premium",
     "Zone", "Distance %", "Breakout Capacity", "Seller View", "OI Regime",
     "OI CE", "OI PE", "OI Ratio", "OI View", "Structural PCR",
@@ -57,8 +57,20 @@ def _life_status(status):
     return "WATCH"
 
 
+def _execution_basis(level_basis):
+    basis = str(level_basis or "").upper()
+    if basis == "OPTION PREMIUM":
+        return "OPTION PREMIUM ENTRY"
+    if "BANKNIFTY" in basis or "INDEX" in basis:
+        return "INDEX TRIGGER; OPTION PREMIUM EXECUTION"
+    if "STOCK" in basis:
+        return "STOCK TRIGGER; OPTION PREMIUM REQUIRED"
+    return "VERIFY BEFORE EXECUTION"
+
+
 def _record(result):
     row = result.as_dict()
+    execution_basis = _execution_basis(row["level_basis"])
     return {
         "Strategy ID": row["strategy_id"], "Strategy Key": row["strategy_key"],
         "Strategy Name": row["strategy_name"], "Priority": row["priority"],
@@ -67,6 +79,7 @@ def _record(result):
         "Option": row["option_symbol"], "Strike": row["strike"],
         "Expiry Date": row["expiry_date"], "Timeframe": row["timeframe"],
         "Signal Stage": row["signal_stage"], "Level Basis": row["level_basis"],
+        "Execution Basis": execution_basis,
         "Status": row["status"],
         "Action": row["action"], "Signal Time": row["signal_time"],
         "Trigger Candle Time": row["trigger_candle_time"],
@@ -96,7 +109,7 @@ def _summary_rows(results):
         row = _record(result)
         yield (
             row["Strategy Name"], row["Option Type"], row["Option"], row["Signal Stage"],
-            row["Action"], row["Life Status"], row["Status"],
+            row["Action"], row["Life Status"], row["Status"], row["Execution Basis"],
             _display(row["Signal Time"]), _display(row["Trigger Candle Time"]),
             _display(row["Current Premium"]), _display(row["Zone"]),
             _display(row["Entry"]), _display(row["Stop Loss"]),
@@ -115,7 +128,7 @@ def _write_report(path, title, results, note=None):
         write_table(
             file, _summary_rows(results),
             ("Strategy", "Side", "Option", "Stage", "Action", "Life", "Status",
-             "Signal Time", "Trigger Time", "Premium", "Zone", "Entry", "SL", "T1",
+             "Exec Basis", "Signal Time", "Trigger Time", "Premium", "Zone", "Entry", "SL", "T1",
              "T2", "RR", "Quality", "Confluence", "Reason"),
         )
         if results:
@@ -128,7 +141,8 @@ def _write_report(path, title, results, note=None):
                 file.write(
                     f"Option: {row['Option']} | Status: {row['Status']} | "
                     f"Journey: {row['Life Status']} | Stage: {row['Signal Stage']} | "
-                    f"Level basis: {row['Level Basis']} | Levels: {level_label}\n"
+                    f"Level basis: {row['Level Basis']} | Execution basis: {row['Execution Basis']} | "
+                    f"Levels: {level_label}\n"
                 )
                 file.write(
                     f"Signal Time: {_display(row['Signal Time'])} | "
@@ -139,6 +153,11 @@ def _write_report(path, title, results, note=None):
                     f"Entry / SL / T1 / T2: {_display(row['Entry'])} / {_display(row['Stop Loss'])} / "
                     f"{_display(row['Target 1'])} / {_display(row['Target 2'])}\n"
                 )
+                if row["Execution Basis"] != "OPTION PREMIUM ENTRY":
+                    file.write(
+                        "Execution note: Entry/SL/T1/T2 above are trigger levels, not final option-premium "
+                        "trade levels. Paper/live option execution must use Current Premium with premium SL/targets.\n"
+                    )
                 file.write(
                     f"OI: {row['OI Regime']} | CE / PE: {_display(row['OI CE'])} / {_display(row['OI PE'])} | "
                     f"Structural PCR: {_display(row['Structural PCR'])} | "

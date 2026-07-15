@@ -18,7 +18,7 @@ HEADERS = (
     "Stock", "Stage", "Option", "Current Premium", "EMA8", "Support",
     "Resistance", "Entry Style", "Ideal Entry", "Quality", "RR Now",
     "RR Ideal", "Premium Location", "Final Decision", "Data", "Age",
-    "Signal Time", "Entry Time",
+    "Lifecycle", "Trade Quality", "Next Stage", "Signal Time", "Entry Time",
 )
 
 
@@ -40,6 +40,9 @@ def premium_row(row):
         row.get("premium_final_decision", "-"),
         row.get("premium_data_status", "-"),
         row.get("premium_data_age", "-"),
+        row.get("signal_lifecycle_stage", "-"),
+        row.get("signal_trade_quality", "-"),
+        row.get("signal_expected_next_stage", "-"),
         row.get("premium_signal_time", row.get("Signal Created Time", "-")),
         row.get("premium_entry_time", "-"),
     )
